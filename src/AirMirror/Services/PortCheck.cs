@@ -8,11 +8,11 @@ using System.Runtime.InteropServices;
 namespace AirMirror.Services;
 
 /// <summary>
-/// Vérifie que le moteur a réellement ouvert les sockets qu'il annonce.
-/// Un uxplay qui « tourne » sans mDNS (UDP 5353) est indétectable par l'iPhone :
-/// c'est un échec silencieux, visible nulle part ailleurs que dans ce contrôle.
-/// Les sockets sont lues par propriétaire (PID) : savoir qu'« un » port 5353
-/// écoute ne prouve rien, un autre logiciel peut très bien le tenir.
+/// Checks that the engine really opened the sockets it announces.
+/// An uxplay that "runs" without mDNS (UDP 5353) is invisible to the iPhone:
+/// a silent failure, visible nowhere but in this check.
+/// Sockets are read by owner (PID): knowing that *some* port 5353 is listening
+/// proves nothing, another program may well be holding it.
 /// </summary>
 public static class PortCheck
 {
@@ -47,16 +47,16 @@ public static class PortCheck
     private static extern uint GetExtendedTcpTable(IntPtr buffer, ref int size, bool sort,
         int addressFamily, int tableClass, uint reserved);
 
-    /// <summary>Vrai si le moteur écoute le TCP demandé.</summary>
+    /// <summary>True if the engine is listening on the requested TCP port.</summary>
     public static bool TcpListening(int processId, int port)
     {
         var rows = TcpListeners();
         return rows.Length == 0
-            ? FallbackTcp(port) // table inaccessible : contrôle global, sans propriétaire
+            ? FallbackTcp(port) // table unavailable: global check, no owner
             : rows.Any(row => row.Port == port && Owned(row.Pid, processId));
     }
 
-    /// <summary>Vrai si le moteur détient un socket mDNS (UDP 5353).</summary>
+    /// <summary>True if the engine holds an mDNS socket (UDP 5353).</summary>
     public static bool MdnsBound(int processId) =>
         UdpEndpoints().Any(row => row.Port == 5353 && Owned(row.Pid, processId));
 
@@ -64,10 +64,10 @@ public static class PortCheck
         processId == 0 ? owner != 0 : owner == (uint)processId;
 
     /// <summary>
-    /// Résumé lisible pour le journal, et vrai si le récepteur est annonçable.
-    /// Seul le port de contrôle (base + 1) écoute en permanence chez uxplay :
-    /// les deux autres ne sont ouverts qu'à la connexion d'un client, les
-    /// afficher comme manquants donnerait une fausse alerte.
+    /// Log-friendly summary, and true if the receiver can be announced.
+    /// uxplay only keeps the control port (base + 1) listening all the time:
+    /// the other two open only when a client connects, so reporting them as
+    /// missing would raise a false alarm.
     /// </summary>
     public static (bool Ok, string Text) Describe(int processId, int basePort)
     {
@@ -75,11 +75,11 @@ public static class PortCheck
         var mdns = MdnsBound(processId);
         var ok = control && mdns;
 
-        return (ok, $"Contrôle réseau : TCP {basePort + 1} {(control ? "✓" : "✗")} " +
+        return (ok, $"Network check: TCP {basePort + 1} {(control ? "✓" : "✗")} " +
                     $"• mDNS (UDP 5353) {(mdns ? "✓" : "✗")}");
     }
 
-    /// <summary>Logiciels qui détiennent déjà le port 5353 (ils gênent l'annonce).</summary>
+    /// <summary>Programs already holding port 5353 (they get in the way of the announcement).</summary>
     public static string MdnsOwners(int processId)
     {
         var names = UdpEndpoints()
@@ -99,14 +99,14 @@ public static class PortCheck
             });
 
         var list = string.Join(", ", names);
-        return list.Length == 0 ? "inconnu" : list;
+        return list.Length == 0 ? "unknown" : list;
     }
 
-    /// <summary>Explication à afficher quand le contrôle échoue.</summary>
+    /// <summary>Explanation shown when the check fails.</summary>
     public const string FailureHint =
-        "Le moteur n'a pas ouvert tous ses ports : la réception est incomplète, l'iPhone ne " +
-        "verra pas ce PC. Relancez la réception ; si le mDNS reste absent, un autre logiciel " +
-        "occupe le port 5353 (navigateur ou éditeur avec mDNS, outil Apple) : fermez-le.";
+        "The engine did not open all its ports: reception is incomplete, the iPhone will not " +
+        "see this PC. Restart reception; if mDNS stays missing, another program is holding " +
+        "port 5353 (browser or editor with mDNS, Apple tools): close it.";
 
     private static (int Port, uint Pid)[] UdpEndpoints() => Read((buffer, count, rowSize) =>
     {
@@ -173,7 +173,7 @@ public static class PortCheck
         }
     }
 
-    /// <summary>Le port est stocké en ordre réseau dans les 16 bits de poids faible.</summary>
+    /// <summary>The port is stored in network order in the low 16 bits.</summary>
     private static int PortOf(uint raw)
     {
         var network = (ushort)(raw & 0xFFFF);

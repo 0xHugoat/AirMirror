@@ -5,7 +5,7 @@ using System.Text.Json;
 
 namespace AirMirror.Services;
 
-/// <summary>Paramètres persistés dans %APPDATA%\AirMirror\settings.json.</summary>
+/// <summary>Settings persisted in %APPDATA%\AirMirror\settings.json.</summary>
 public sealed class AppSettings
 {
     public string DeviceName { get; set; } = Environment.MachineName;
@@ -19,29 +19,29 @@ public sealed class AppSettings
     public bool FitIPhoneWindow { get; set; } = true;
 
     /// <summary>
-    /// Profil de qualité : "auto", "fluid", "minimal", "balanced", "eco",
-    /// ou vide / "custom" pour utiliser Resolution/Fps tels quels (ancien format).
+    /// Quality profile: "auto", "fluid", "minimal", "balanced", "eco",
+    /// or empty / "custom" to use Resolution/Fps as they are (legacy format).
     /// </summary>
     public string Quality { get; set; } = "";
 
-    /// <summary>Profil retenu par la dernière mesure réseau (mode automatique).</summary>
+    /// <summary>Profile chosen by the last network measurement (automatic mode).</summary>
     public string AutoProfile { get; set; } = "";
 
-    /// <summary>Décodeur H.264 forcé ("" = d3d11 si dispo, sinon decodebin).</summary>
+    /// <summary>Forced H.264 decoder ("" = d3d11 if available, otherwise decodebin).</summary>
     public string VideoDecoder { get; set; } = "";
 
     /// <summary>
-    /// true = pas de synchronisation par horodatage (<c>-vsync no</c>) : latence
-    /// minimale mais la gigue du réseau se voit dans l'image.
-    /// false (défaut) = image cadencée par les horodatages : plus fluide.
+    /// true = no timestamp synchronisation (<c>-vsync no</c>): minimum latency
+    /// but network jitter shows in the picture.
+    /// false (default) = frame timed by timestamps: smoother.
     /// </summary>
     public bool LowLatency { get; set; }
 
     public bool UsesCustomQuality => Quality is "" or "custom";
 
-    /// <summary>Profil effectif (le mode automatique est résolu par la mesure réseau).</summary>
+    /// <summary>Effective profile (automatic mode is resolved by the network measurement).</summary>
     public QualityProfile EffectiveProfile => UsesCustomQuality
-        ? new QualityProfile("custom", "Personnalisé", Resolution, Fps)
+        ? new QualityProfile("custom", "Custom", Resolution, Fps)
         : QualityProfile.ById(Quality == "auto"
             ? (string.IsNullOrEmpty(AutoProfile) ? "fluid" : AutoProfile)
             : Quality);
@@ -91,11 +91,11 @@ public sealed class AppSettings
         }
         catch
         {
-            // Paramètres non critiques : on ignore une erreur d'écriture.
+            // Settings are not critical: an I/O error is ignored.
         }
     }
 
-    /// <summary>Arguments passés à uxplay.exe.</summary>
+    /// <summary>Arguments passed to uxplay.exe.</summary>
     public List<string> BuildEngineArguments(string? decoder = null)
     {
         var name = string.IsNullOrWhiteSpace(DeviceName) ? Environment.MachineName : DeviceName.Trim();
@@ -104,15 +104,15 @@ public sealed class AppSettings
         var args = new List<string>
         {
             "-n", name,
-            // Ports fixes : nécessaires pour que la règle de pare-feu soit stable.
+            // Fixed ports: required so the firewall rule stays valid.
             "-p", port.ToString(),
-            // Rendu vidéo fenêtré (jamais plein écran au démarrage).
+            // Windowed video output (never full screen at startup).
             "-vs", VideoSink,
             "-as", AudioSink,
-            // Cadence et résolution demandées à l'iPhone (profil de qualité).
+            // Frame rate and resolution requested from the iPhone (quality profile).
             "-s", EffectiveResolution,
             "-fps", EffectiveFps.ToString(),
-            // L'iPhone renvoie ses statistiques de flux (images/s réelles) au moteur.
+            // The iPhone sends its stream statistics (actual frames/s) to the engine.
             "-FPSdata"
         };
 

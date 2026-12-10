@@ -4,7 +4,7 @@ using System.Linq;
 
 namespace AirMirror.Services;
 
-/// <summary>Localise uxplay.exe (moteur AirPlay) sur la machine.</summary>
+/// <summary>Locates uxplay.exe (the AirPlay engine) on the machine.</summary>
 public static class EngineLocator
 {
     public static string? Find(string? overridePath)
@@ -26,18 +26,18 @@ public static class EngineLocator
 
         var baseDir = AppContext.BaseDirectory;
 
-        // 1. Moteur livré avec l'application.
+        // 1. Engine shipped with the application.
         yield return Path.Combine(baseDir, "engine", "uxplay.exe");
         yield return Path.Combine(baseDir, "uxplay.exe");
 
-        // 2. Dossier "engine\" du dépôt (exécution depuis bin\Debug\...).
+        // 2. "engine\" folder of the repository (running from bin\Debug\...).
         var dir = new DirectoryInfo(baseDir);
         for (var i = 0; i < 8 && dir is not null; i++, dir = dir.Parent)
         {
             yield return Path.Combine(dir.FullName, "engine", "uxplay.exe");
         }
 
-        // 3. Installation MSYS2 standard (voir scripts/build-engine.sh).
+        // 3. Standard MSYS2 installation (see scripts/build-engine.sh).
         yield return @"C:\msys64\ucrt64\bin\uxplay.exe";
         yield return @"C:\msys64\mingw64\bin\uxplay.exe";
 
@@ -50,8 +50,8 @@ public static class EngineLocator
     }
 
     /// <summary>
-    /// Dossier contenant les DLL GStreamer/OpenSSL dont uxplay.exe a besoin.
-    /// UxPlay compilé sous MSYS2 les charge depuis C:\msys64\ucrt64\bin.
+    /// Folder holding the GStreamer/OpenSSL DLLs uxplay.exe needs.
+    /// UxPlay built under MSYS2 loads them from C:\msys64\ucrt64\bin.
     /// </summary>
     public static string GStreamerBinDirectory(string enginePath)
     {
@@ -72,11 +72,11 @@ public static class EngineLocator
     }
 
     /// <summary>
-    /// Décodeur H.264 à demander au moteur. UxPlay utilise <c>decodebin</c> par
-    /// défaut, qui choisit <c>d3d12h264dec</c> (rang 258) — déconseillé par la
-    /// documentation d'UxPlay sur certaines cartes NVIDIA. On force le chemin
-    /// DXVA stable <c>d3d11h264dec</c> quand son plugin est présent : mesuré à
-    /// ~2 ms par image en 1080p, contre ~87 ms en décodage logiciel.
+    /// H.264 decoder to request from the engine. UxPlay uses <c>decodebin</c> by
+    /// default, which picks <c>d3d12h264dec</c> (rank 258) — advised against by
+    /// UxPlay's documentation on some NVIDIA cards. The stable DXVA path
+    /// <c>d3d11h264dec</c> is forced when its plugin is present: measured at
+    /// ~2 ms per frame in 1080p, against ~87 ms with software decoding.
     /// </summary>
     public static string PreferredDecoder(string binDirectory)
     {
@@ -93,7 +93,7 @@ public static class EngineLocator
         }
     }
 
-    /// <summary>Vrai si le dossier contient les DLL GStreamer (nom MinGW : libgstreamer-*).</summary>
+    /// <summary>True if the folder holds the GStreamer DLLs (MinGW name: libgstreamer-*).</summary>
     public static bool HasGStreamer(string directory)
     {
         try

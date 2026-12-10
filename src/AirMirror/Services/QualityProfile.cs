@@ -3,22 +3,22 @@ using System.Linq;
 namespace AirMirror.Services;
 
 /// <summary>
-/// Profil de qualité vidéo : la cadence et la résolution demandées à l'iPhone
-/// par UxPlay (<c>-fps</c>, <c>-s</c>). Plus elles sont hautes, plus le débit
-/// H.264 est élevé : un Wi-Fi faible sature et l'image saccade.
+/// Video quality profile: the frame rate and resolution requested from the iPhone
+/// by UxPlay (<c>-fps</c>, <c>-s</c>). The higher they are, the higher the H.264
+/// bitrate: a weak Wi-Fi saturates and the picture stutters.
 /// </summary>
 public sealed record QualityProfile(string Id, string Label, string Resolution, int Fps)
 {
-    public string Short => Fps > 0 ? $"{Resolution} @ {Fps} i/s" : "automatique";
+    public string Short => Fps > 0 ? $"{Resolution} @ {Fps} fps" : "automatic";
 
-    /// <summary>Profils proposés dans l'interface (l'id est stocké dans les paramètres).</summary>
+    /// <summary>Profiles offered in the UI (the id is stored in the settings).</summary>
     public static readonly QualityProfile[] All =
     {
-        new("auto", "Automatique (selon le Wi-Fi)", "", 0),
-        new("fluid", "Fluide — 1080p 60 i/s", "1920x1080", 60),
-        new("minimal", "Réactif — 720p 60 i/s", "1280x720", 60),
-        new("balanced", "Équilibré — 1080p 30 i/s", "1920x1080", 30),
-        new("eco", "Économique — 720p 30 i/s", "1280x720", 30)
+        new("auto", "Automatic (based on Wi-Fi)", "", 0),
+        new("fluid", "Fluid — 1080p 60 fps", "1920x1080", 60),
+        new("minimal", "Responsive — 720p 60 fps", "1280x720", 60),
+        new("balanced", "Balanced — 1080p 30 fps", "1920x1080", 30),
+        new("eco", "Eco — 720p 30 fps", "1280x720", 30)
     };
 
     public static QualityProfile ById(string? id)
@@ -27,9 +27,9 @@ public sealed record QualityProfile(string Id, string Label, string Resolution, 
     }
 
     /// <summary>
-    /// Profil conseillé d'après une mesure réseau. On privilégie la cadence
-    /// (fluidité du mouvement) tant que le lien le supporte, puis on descend la
-    /// résolution avant de descendre sous 60 i/s.
+    /// Recommended profile from a network measurement. Frame rate (motion
+    /// smoothness) is favoured as long as the link supports it, then resolution
+    /// is lowered before going below 60 fps.
     /// </summary>
     public static string Recommend(NetworkSample sample)
     {

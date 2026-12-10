@@ -4,9 +4,9 @@ using System.Runtime.InteropServices;
 namespace AirMirror.Services;
 
 /// <summary>
-/// Volume du périphérique de lecture par défaut de Windows, via l'API
-/// Core Audio (pas de dépendance externe). C'est ce périphérique qui reçoit
-/// le son envoyé par l'iPhone, donc régler ce volume règle le son du miroir.
+/// Volume of the Windows default playback device, through the Core Audio API
+/// (no external dependency). That device receives the sound sent by the iPhone,
+/// so changing this volume changes the mirror audio.
 /// </summary>
 public sealed class AudioOutput
 {
@@ -92,7 +92,7 @@ public sealed class AudioOutput
             }
             catch
             {
-                // Pas de périphérique audio : on n'empêche pas l'app de tourner.
+                // No audio device: do not prevent the app from running.
             }
         }
     }
@@ -149,9 +149,9 @@ public sealed class AudioOutput
                 return null;
             }
 
-            // Le périphérique par défaut peut changer en cours de session
-            // (casque branché pour écouter l'iPhone) : on suit son identifiant
-            // au lieu de garder indéfiniment le premier trouvé.
+            // The default device can change during a session (headset plugged in
+            // to listen to the iPhone): track its identifier instead of keeping
+            // the first one found forever.
             device.GetId(out var deviceId);
             if (_volume is not null && deviceId == _deviceId)
             {

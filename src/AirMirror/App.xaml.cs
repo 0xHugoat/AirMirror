@@ -44,7 +44,7 @@ public partial class App : Application
         }
         catch
         {
-            // Un log de crash ne doit jamais faire planter l'application.
+            // A crash log must never bring the application down.
         }
     }
 }

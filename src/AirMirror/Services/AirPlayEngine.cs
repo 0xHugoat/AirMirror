@@ -15,8 +15,8 @@ public enum EngineState
 }
 
 /// <summary>
-/// Pilote le processus uxplay.exe : c'est le moteur qui parle réellement le
-/// protocole AirPlay (découverte mDNS, FairPlay, H.264, AAC).
+/// Drives the uxplay.exe process: the engine is what really speaks the AirPlay
+/// protocol (mDNS discovery, FairPlay, H.264, AAC).
 /// </summary>
 public sealed class AirPlayEngine : IDisposable
 {
@@ -46,9 +46,9 @@ public sealed class AirPlayEngine : IDisposable
         : _settings.DeviceName.Trim();
 
     /// <summary>
-    /// Mise à jour de l'état par l'interface (détection de la fenêtre miroir).
-    /// Pas d'événement ici : l'appelant rafraîchit déjà son interface, l'émettre
-    /// provoquerait une boucle de rafraîchissement.
+    /// State update fed by the UI (mirror window detection).
+    /// No event here: the caller already refreshes its UI, raising one would
+    /// cause a refresh loop.
     /// </summary>
     public void SetClientConnected(bool connected)
     {
@@ -67,9 +67,9 @@ public sealed class AirPlayEngine : IDisposable
             return;
         }
 
-        // Le repli (autovideosink + decodebin) n'a de sens que pour la tentative
-        // qui a échoué : sans cette remise en état, une session entière resterait
-        // en décodage logiciel non accéléré après un incident au démarrage.
+        // The fallback (autovideosink + decodebin) only makes sense for the
+        // attempt that failed: without this reset, a whole session would stay on
+        // non-accelerated software decoding after a startup incident.
         if (!_startingFallback && _retriedWithFallbackSink)
         {
             if (_preferredSink is not null)
@@ -109,12 +109,12 @@ public sealed class AirPlayEngine : IDisposable
             RedirectStandardError = true
         };
 
-        // Le binaire MSYS2 a besoin de ses DLL (GStreamer, OpenSSL, plist...).
+        // The MSYS2 binary needs its DLLs (GStreamer, OpenSSL, plist...).
         var gstBin = EngineLocator.GStreamerBinDirectory(path);
         psi.Environment["PATH"] = gstBin + ";" + (Environment.GetEnvironmentVariable("PATH") ?? "");
 
-        // Décodage matériel explicite (d3d11) sauf demande contraire : c'est lui
-        // qui garantit une image fluide en 1080p/60.
+        // Explicit hardware decoding (d3d11) unless asked otherwise: it is what
+        // guarantees a smooth picture at 1080p60.
         var decoder = string.IsNullOrWhiteSpace(_settings.VideoDecoder)
             ? EngineLocator.PreferredDecoder(gstBin)
             : _settings.VideoDecoder;
@@ -133,7 +133,7 @@ public sealed class AirPlayEngine : IDisposable
 
             if (!process.Start())
             {
-                Log("Impossible de démarrer uxplay.exe.");
+                Log("Could not start uxplay.exe.");
                 State = EngineState.Stopped;
                 Changed?.Invoke();
                 return;
@@ -144,13 +144,13 @@ public sealed class AirPlayEngine : IDisposable
             process.BeginErrorReadLine();
 
             State = EngineState.Listening;
-            Log($"Moteur démarré : {path} (nom « {ServerName} », ports {_settings.Port}-{_settings.Port + 2}, " +
-                $"{_settings.EffectiveResolution} @ {_settings.EffectiveFps} i/s, décodeur {decoder})");
+            Log($"Engine started: {path} (name \"{ServerName}\", ports {_settings.Port}-{_settings.Port + 2}, " +
+                $"{_settings.EffectiveResolution} @ {_settings.EffectiveFps} fps, decoder {decoder})");
             _ = VerifyPortsAsync(process);
         }
         catch (Exception ex)
         {
-            Log("Erreur de démarrage du moteur : " + ex.Message);
+            Log("Engine start error: " + ex.Message);
             State = EngineState.Stopped;
         }
 
@@ -170,14 +170,14 @@ public sealed class AirPlayEngine : IDisposable
             {
                 if (!process.HasExited)
                 {
-                    // uxplay ne gère pas de commande d'arrêt : on termine le processus.
+                    // uxplay has no stop command: terminate the process.
                     process.Kill(entireProcessTree: true);
                     process.WaitForExit(3000);
                 }
             }
             catch
             {
-                // Processus déjà terminé.
+                // Process already exited.
             }
             finally
             {
@@ -190,9 +190,9 @@ public sealed class AirPlayEngine : IDisposable
     }
 
     /// <summary>
-    /// Déconnexion forcée du client : la session AirPlay appartient au moteur,
-    /// on la coupe en redémarrant le récepteur. L'iPhone affiche alors
-    /// « Recopie de l'écran » arrêtée.
+    /// Forced client disconnect: the AirPlay session belongs to the engine, so it
+    /// is ended by restarting the receiver. The iPhone then shows "Screen
+    /// Mirroring" as stopped.
     /// </summary>
     public void DisconnectClient()
     {
@@ -211,9 +211,9 @@ public sealed class AirPlayEngine : IDisposable
     }
 
     /// <summary>
-    /// Quelques secondes après le démarrage, vérifie que le moteur a réellement
-    /// ouvert ses sockets. Sans mDNS (UDP 5353) l'iPhone ne voit pas le PC, et
-    /// uxplay ne le signale pas : ce contrôle est le seul indice disponible.
+    /// A few seconds after startup, checks that the engine really opened its
+    /// sockets. Without mDNS (UDP 5353) the iPhone does not see the PC, and uxplay
+    /// does not report it: this check is the only clue available.
     /// </summary>
     private async Task VerifyPortsAsync(Process process)
     {
@@ -232,14 +232,14 @@ public sealed class AirPlayEngine : IDisposable
             return;
         }
 
-        // L'ouverture du port 5353 est une course avec les autres répondeurs mDNS
-        // de la machine : quand le moteur perd, il reste vivant mais invisible pour
-        // l'iPhone, sans message d'erreur. On retente plutôt que de laisser passer.
+        // Binding port 5353 is a race with the other mDNS responders on the
+        // machine: when the engine loses, it stays alive but invisible to the
+        // iPhone, with no error message. Retry instead of letting it go.
         if (_mdnsRetries < 2)
         {
             _mdnsRetries++;
-            Log($"mDNS indisponible (port 5353 déjà pris par {PortCheck.MdnsOwners(process.Id)}) : " +
-                $"relance du moteur ({_mdnsRetries}/2).");
+            Log($"mDNS unavailable (port 5353 already taken by {PortCheck.MdnsOwners(process.Id)}): " +
+                $"restarting the engine ({_mdnsRetries}/2).");
             Restart();
             return;
         }
@@ -247,7 +247,7 @@ public sealed class AirPlayEngine : IDisposable
         Log(PortCheck.FailureHint);
         if (!ok)
         {
-            Log($"Ports manquants malgré {_mdnsRetries} relances.");
+            Log($"Ports still missing after {_mdnsRetries} restarts.");
         }
     }
 
@@ -263,12 +263,12 @@ public sealed class AirPlayEngine : IDisposable
 
         if (sinkFailed && !_retriedWithFallbackSink)
         {
-            // Le videosink ou le décodeur configuré n'existe pas dans ce
-            // GStreamer : on réessaie une fois avec les choix automatiques.
+            // The configured videosink or decoder does not exist in this
+            // GStreamer: retry once with the automatic choices.
             _retriedWithFallbackSink = true;
             _preferredSink ??= _settings.VideoSink;
             _preferredDecoder ??= _settings.VideoDecoder;
-            Log($"Le videosink « {_settings.VideoSink} » a échoué, nouvelle tentative avec autovideosink.");
+            Log($"The videosink \"{_settings.VideoSink}\" failed, retrying with autovideosink.");
             _settings.VideoSink = "autovideosink";
             _settings.VideoDecoder = "decodebin";
             _process = null;
@@ -286,7 +286,7 @@ public sealed class AirPlayEngine : IDisposable
             return;
         }
 
-        Log("Le moteur s'est arrêté.");
+        Log("The engine stopped.");
         _process = null;
         State = EngineState.Stopped;
         Changed?.Invoke();

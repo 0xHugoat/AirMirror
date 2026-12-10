@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # =============================================================================
-#  AirMirror - compilation du moteur AirPlay (UxPlay) sous Windows / MSYS2
+#  AirMirror - build of the AirPlay engine (UxPlay) on Windows / MSYS2
 # =============================================================================
-#  A executer DANS un terminal "MSYS2 UCRT64" (pas MSYS, pas MINGW64).
+#  Run this INSIDE an "MSYS2 UCRT64" terminal (not MSYS, not MINGW64).
 #
-#  UxPlay est distribue sous GPLv3. On compile depuis "master" (1.74+) car
-#  c'est la premiere branche qui embarque son propre repondeur mDNS :
-#  c'est ce qui permet au PC d'apparaitre dans "Recopie de l'ecran" de
-#  l'iPhone SANS installer le Bonjour SDK d'Apple.
+#  UxPlay is distributed under GPLv3. It is built from "master" (1.74+) because
+#  that is the first branch shipping its own mDNS responder: that is what makes
+#  the PC show up in the iPhone's "Screen Mirroring" WITHOUT installing Apple's
+#  Bonjour SDK.
 # =============================================================================
 set -euo pipefail
 
@@ -19,19 +19,19 @@ OUT_DIR="$ROOT/engine"
 mkdir -p "$BUILD_DIR" "$OUT_DIR"
 cd /tmp
 
-echo "==> [1/5] Mise a jour de MSYS2"
-# La toute premiere mise a jour remplace msys2-runtime : pacman ferme alors le
-# terminal. C'est normal : il suffit de relancer ce script une seconde fois.
+echo "==> [1/5] Updating MSYS2"
+# The very first update replaces msys2-runtime: pacman then closes the terminal.
+# That is expected: just run this script a second time.
 if pacman -Qu 2>/dev/null | grep -q '^msys2-runtime'; then
-    echo "    msys2-runtime doit etre mis a jour : le terminal va se fermer."
-    echo "    >>> RELANCEZ CE SCRIPT APRES LA FERMETURE <<<"
+    echo "    msys2-runtime has to be updated: the terminal will close."
+    echo "    >>> RUN THIS SCRIPT AGAIN AFTER IT CLOSES <<<"
     pacman -Syu --noconfirm || true
     exit 0
 fi
 pacman -Sy --noconfirm || true
 [ -d /etc/pacman.d/gnupg ] || { pacman-key --init && pacman-key --populate msys2; }
 
-echo "==> [2/5] Installation des dependances (GStreamer, OpenSSL, libplist...)"
+echo "==> [2/5] Installing dependencies (GStreamer, OpenSSL, libplist...)"
 pacman -S --needed --noconfirm \
     git \
     mingw-w64-ucrt-x86_64-cmake \
@@ -47,7 +47,7 @@ pacman -S --needed --noconfirm \
     mingw-w64-ucrt-x86_64-gst-plugins-ugly \
     mingw-w64-ucrt-x86_64-gst-libav
 
-echo "==> [3/5] Recuperation du source UxPlay"
+echo "==> [3/5] Fetching the UxPlay source"
 if [ -d "$SRC_DIR/.git" ]; then
     git -C "$SRC_DIR" fetch --depth 1 origin master
     git -C "$SRC_DIR" reset --hard origin/master
@@ -56,7 +56,7 @@ else
     git clone --depth 1 https://github.com/FDH2/UxPlay.git "$SRC_DIR"
 fi
 
-echo "==> [4/5] Configuration + compilation (Ninja)"
+echo "==> [4/5] Configure + build (Ninja)"
 cd "$SRC_DIR"
 rm -rf build
 cmake -S . -B build -G Ninja \
@@ -66,11 +66,11 @@ cmake -S . -B build -G Ninja \
     -DNO_MARCH_NATIVE=ON
 cmake --build build --parallel
 
-echo "==> [5/5] Copie de uxplay.exe vers engine/"
+echo "==> [5/5] Copying uxplay.exe to engine/"
 cp build/uxplay.exe "$OUT_DIR/uxplay.exe"
 "$OUT_DIR/uxplay.exe" -v || true
 
 echo
-echo "Termine : $OUT_DIR/uxplay.exe"
-echo "Les DLL GStreamer/OpenSSL restent dans C:\\msys64\\ucrt64\\bin :"
-echo "l'application AirMirror ajoute ce dossier au PATH de uxplay.exe au demarrage."
+echo "Done: $OUT_DIR/uxplay.exe"
+echo "The GStreamer/OpenSSL DLLs stay in C:\\msys64\\ucrt64\\bin:"
+echo "the AirMirror app adds that folder to uxplay.exe's PATH at startup."

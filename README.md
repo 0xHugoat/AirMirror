@@ -144,14 +144,14 @@ have no effect. Without that rule, the iPhone will not see the PC.
    announcement and can block discovery.
 2. **Start the app** and read the first lines of the log:
 
-   ```
-   Moteur démarré : …\engine\uxplay.exe (nom « Mon-PC », ports 47100-47102, 1920x1080 @ 60 i/s, décodeur d3d11h264dec)
-   Contrôle réseau : TCP 47101 ✓ • mDNS (UDP 5353) ✓
+      ```
+   Engine started: …\engine\uxplay.exe (name "Mon-PC", ports 47100-47102, 1920x1080 @ 60 fps, decoder d3d11h264dec)
+   Network check: TCP 47101 ✓ • mDNS (UDP 5353) ✓
    ```
 
-   The `Moteur démarré` line gives the **actual frame rate** requested from the iPhone: if
-   it says `30 i/s`, the active profile is "Balanced" (or "Eco") — pick "Fluid" for 60 fps.
-   The `Contrôle réseau` line is the key point: with `mDNS (UDP 5353) ✗`, the PC is **not**
+   The `Engine started` line gives the **actual frame rate** requested from the iPhone: if
+   it says `30 fps`, the active profile is "Balanced" (or "Eco") — pick "Fluid" for 60 fps.
+   The `Network check` line is the key point: with `mDNS (UDP 5353) ✗`, the PC is **not**
    discoverable, even if everything else runs.
 3. **App status**: "Ready — waiting for the iPhone" (indicator lit).
 4. **Same network**: iPhone and PC on the same Wi-Fi, without client isolation (the box's
@@ -159,28 +159,26 @@ have no effect. Without that rule, the iPhone will not see the PC.
 5. **iPhone**: Control Center → **Screen Mirroring** → the PC name (the machine name by
    default, editable in the app).
 6. **What should appear when it works**: `raop_rtp_mirror starting mirroring` (the iPhone
-   is streaming), then `Client connecté : fenêtre miroir détectée.` and
-   `Fenêtre miroir au format iPhone (…)` — the 9:19.5 window opens in the middle of the
-   screen.
+   is streaming), then `Client connected: mirror window found.` and
+   `iPhone-shaped mirror window (…)` — the 9:19.5 window opens in the middle of the screen.
 
 #### Reading the log
 
-The log lines come from the app and from the engine; the keywords are the same in every
-language.
+The log mixes lines from the app (English) and from the UxPlay engine (its own wording).
 
 | Log line | Meaning / action |
 |---|---|
-| `mDNS indisponible (port 5353 déjà pris par …) : relance du moteur (1/2)` | the app saw the engine did not get the mDNS port and restarts it (2 attempts). If both fail, close the software named on the line (browser/editor with mDNS, Apple tools) and restart reception |
-| `Contrôle réseau : … mDNS (UDP 5353) ✗` | the engine runs without mDNS: the PC is invisible to the iPhone. Check with `netstat -ano \| findstr 5353` that 5353 is listed for the engine PID |
-| `Contrôle réseau : TCP 47101 ✗` | the engine is not listening: port taken or engine stuck — restart the app |
+| `mDNS unavailable (port 5353 already taken by …): restarting the engine (1/2)` | the app saw the engine did not get the mDNS port and restarts it (2 attempts). If both fail, close the software named on the line (browser/editor with mDNS, Apple tools) and restart reception |
+| `Network check: … mDNS (UDP 5353) ✗` | the engine runs without mDNS: the PC is invisible to the iPhone. Check with `netstat -ano \| findstr 5353` that 5353 is listed for the engine PID |
+| `Network check: TCP 47101 ✗` | the engine is not listening: port taken or engine stuck — restart the app |
 | `raop_rtp_mirror starting mirroring` | the iPhone is streaming: everything is correct on the receiving side |
 | `raop_rtp_mirror tcp socket was closed by client` | the iPhone disconnected (lock, network loss) — normal, a new connection is enough |
 | `409 Conflict: Server is connected to another client` / `rejecting new connection request from …` | another device is already connected: "Disconnect" button, then retry |
 | `Client Authentication Failure (client proof not validated)` | FairPlay pairing refused: restart reception and retry from the iPhone |
 | `ignoring AirPlay video streaming request (use option -hls …)` | HLS video request (TV/video apps), unrelated to screen mirroring |
-| `Le videosink … a échoué, nouvelle tentative avec autovideosink` | the sink/decoder does not exist in this GStreamer; the DXVA settings come back on the next start |
-| `Le moteur s'est arrêté.` | engine killed or crashed; "Start reception" |
-| no line after `Initialized server socket(s)` | exactly the case flagged by `Contrôle réseau … ✗` |
+| `The videosink "…" failed, retrying with autovideosink` | the sink/decoder does not exist in this GStreamer; the DXVA settings come back on the next start |
+| `The engine stopped.` | engine killed or crashed; "Start receiving" |
+| no line after `Initialized server socket(s)` | exactly the case flagged by `Network check … ✗` |
 
 ### e) On another PC: unsigned exe, SmartScreen, antivirus
 
@@ -306,7 +304,8 @@ when the `libgstd3d11.dll` plugin is present, and falls back to `decodebin` on f
 ## 7. Checks performed
 
 * `dotnet build`: **0 warnings, 0 errors**.
-* `AirMirror.exe --selftest`: **12/12 OK** — persisted settings, engine arguments,
+* `AirMirror.exe --selftest`: **12/12 OK** (English report, exit code = number of failures)
+  — persisted settings, engine arguments,
   `uxplay.exe` located (`engine\uxplay.exe`), GStreamer DLLs located
   (`C:\msys64\ucrt64\bin`), default audio device, volume read/write (67 % read then written
   back), Win32 window enumeration, network latency measurement, engine port check, and
@@ -351,7 +350,7 @@ when the `libgstd3d11.dll` plugin is present, and falls back to `decodebin` on f
   session after a startup incident; the intended DXVA settings come back on the next start.
 * **Startup diagnostics**: 2.5 s after starting the engine, the app checks by PID that it
   really owns its sockets (TCP 47100-47102 and **UDP 5353 / mDNS**) and writes
-  `Contrôle réseau : … ✓/✗` in the log. Reason: an engine was observed on this machine
+  `Network check: … ✓/✗` in the log. Reason: an engine was observed on this machine
   alive and listening without an mDNS socket — invisible to the iPhone, with no error
   message. The per-process distinction is covered by the self-test.
 * **Firewall rule**: the app now creates a rule for **all profiles** (`Any`). The test
@@ -361,8 +360,14 @@ when the `libgstd3d11.dll` plugin is present, and falls back to `decodebin` on f
   from `dist\`, picks up `dist\engine\uxplay.exe`, and its log shows
   `Contrôle réseau : TCP 47101 ✓ • mDNS (UDP 5353) ✓`. (Single-file publish is not
   usable, see §3 b.)
-* **Not verified** (no iPhone available on the build machine): the real iPhone connection,
-  end-to-end latency, the visual effect of the profiles, and how the frame behaves on a
-  display with scaling > 100 % (it is measured there, so tracked, but not tested).
+* **Real iPhone connection**: an iPhone (iPhone17,3, `AirPlay/1005.13.1`) discovered the PC
+  and mirrored to it — `connection request from … (iPhone17,3) with deviceID = …`, then
+  `raop_rtp_mirror starting mirroring`, `codec is h264: geometry is (w,h)=(498,1080)` and
+  `encoderCurrentFPS = 60` in the iPhone's stream statistics. The mirror window came up at
+  **544x1183** (9:19.5 client area) and the app logged `Client connected: mirror window
+  found.` / `iPhone-shaped mirror window (544x1183).`
+* **Not verified**: end-to-end latency (glass-to-glass) with a real iPhone, the visual
+  effect of each profile under load, and how the frame behaves on a display with scaling
+  > 100 % (it is measured there, so tracked, but not tested).
 
 See §2 for the licensing limits before distributing anything.

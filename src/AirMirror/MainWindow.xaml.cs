@@ -53,8 +53,8 @@ public partial class MainWindow : Window
             p.Id == (_settings.Quality.Length == 0 ? "fluid" : _settings.Quality));
         UpdateQualityNote();
 
-        // Sur un écran bas (ou avec une mise à l'échelle élevée), la fenêtre
-        // dépasserait de l'écran : on la borne à l'espace de travail.
+        // On a short screen (or with high display scaling) the window would
+        // overflow: clamp it to the work area.
         var workArea = SystemParameters.WorkArea;
         var maxHeight = Math.Max(560, workArea.Height - 24);
         if (Height > maxHeight)
@@ -65,14 +65,14 @@ public partial class MainWindow : Window
         SyncVolumeFromSystem();
         _ready = true;
 
-        AppendLog($"AirMirror prêt. Périphérique audio par défaut : {(_audio.IsAvailable ? "détecté" : "absent")}.");
+        AppendLog($"AirMirror ready. Default audio device: {(_audio.IsAvailable ? "found" : "missing")}.");
 
         _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
         _timer.Tick += (_, _) => RefreshState();
         _timer.Start();
 
-        // Le récepteur démarre tout seul : le PC est visible dès l'ouverture.
-        // En mode automatique, le Wi-Fi est mesuré avant de choisir le profil.
+        // The receiver starts by itself: the PC is visible as soon as the app opens.
+        // In automatic mode, the Wi-Fi is measured before choosing the profile.
         Loaded += async (_, _) => await StartReceiverAsync();
 
         RefreshState();
@@ -102,13 +102,13 @@ public partial class MainWindow : Window
         RefreshState();
     }
 
-    // ======================= État =======================
+    // ======================= State =======================
 
     private void RefreshState()
     {
         _tick++;
 
-        // La recherche du moteur ne tourne plus à chaque tick (elle parcourt le PATH).
+        // The engine lookup no longer runs on every tick (it walks the PATH).
         if (_enginePath is null && _tick % 8 == 0)
         {
             _enginePath = EngineLocator.Find(_settings.EnginePath);
@@ -131,9 +131,9 @@ public partial class MainWindow : Window
 
                 if (hwnd != IntPtr.Zero)
                 {
-                    MirrorWindow.SetTitle(hwnd, $"Miroir iPhone — {_engine.ServerName}");
+                    MirrorWindow.SetTitle(hwnd, $"iPhone mirror — {_engine.ServerName}");
                     MirrorWindow.SetTopMost(hwnd, _settings.KeepMirrorOnTop);
-                    AppendLog("Client connecté : fenêtre miroir détectée.");
+                    AppendLog("Client connected: mirror window found.");
                     _autoMeasurePending = _settings.Quality == "auto";
                 }
             }
@@ -163,7 +163,7 @@ public partial class MainWindow : Window
         }
     }
 
-    // ======================= Qualité et latence =======================
+    // ======================= Quality and latency =======================
 
     private void UpdateQualityNote()
     {
@@ -196,13 +196,13 @@ public partial class MainWindow : Window
         ApplyQualityChange(profile.Short);
     }
 
-    /// <summary>Mode automatique : mesure le lien, en déduit un profil et l'applique.</summary>
+    /// <summary>Automatic mode: measure the link, derive a profile and apply it.</summary>
     private async Task ApplyAutoQualityAsync()
     {
         var sample = await MeasureNetworkAsync();
         if (sample is null)
         {
-            AppendLog("Profil automatique : réseau non mesurable, profil 1080p 60 i/s conservé.");
+            AppendLog("Automatic profile: network not measurable, keeping 1080p 60 fps.");
             ApplyQualityChange(_settings.EffectiveProfile.Short);
             return;
         }
@@ -210,13 +210,13 @@ public partial class MainWindow : Window
         _settings.AutoProfile = QualityProfile.Recommend(sample);
         _settings.Save();
         UpdateQualityNote();
-        AppendLog($"Profil automatique : {Describe(sample)} → {_settings.EffectiveProfile.Short}.");
+        AppendLog($"Automatic profile: {Describe(sample)} → {_settings.EffectiveProfile.Short}.");
         ApplyQualityChange(_settings.EffectiveProfile.Short);
     }
 
     private async Task MeasureDuringSessionAsync()
     {
-        // Laisse la première image et le flux vidéo s'établir avant de tester.
+        // Let the first frame and the video stream settle before testing.
         await Task.Delay(3000);
         if (_mirrorHwnd == IntPtr.Zero)
         {
@@ -225,11 +225,11 @@ public partial class MainWindow : Window
 
         if (await RefreshAutoProfileAsync(log: true))
         {
-            AppendLog("Nouvelle cadence retenue : elle sera demandée à la prochaine recopie (bouton « Déconnecter »).");
+            AppendLog("New frame rate selected: it will be requested on the next mirroring session (\"Disconnect\" button).");
         }
     }
 
-    /// <summary>Mesure réseau et mémorise le profil conseillé. Renvoie true si le profil change.</summary>
+    /// <summary>Measures the network and stores the recommended profile. Returns true if it changed.</summary>
     private async Task<bool> RefreshAutoProfileAsync(bool log)
     {
         var sample = await MeasureNetworkAsync();
@@ -247,34 +247,34 @@ public partial class MainWindow : Window
         if (log)
         {
             AppendLog(changed
-                ? $"Wi-Fi : {Describe(sample)} → profil {_settings.EffectiveProfile.Short} (à la prochaine connexion)."
-                : $"Wi-Fi : {Describe(sample)} → profil {_settings.EffectiveProfile.Short} confirmé.");
+                ? $"Wi-Fi: {Describe(sample)} → profile {_settings.EffectiveProfile.Short} (on next connection)."
+                : $"Wi-Fi: {Describe(sample)} → profile {_settings.EffectiveProfile.Short} confirmed.");
         }
 
         return changed;
     }
 
     /// <summary>
-    /// Applique cadence/résolution. UxPlay ne les change pas à chaud : il faut
-    /// relancer le moteur, ce qui coupe la recopie en cours.
+    /// Applies frame rate/resolution. UxPlay does not change them at runtime:
+    /// the engine has to be restarted, which ends the current mirroring session.
     /// </summary>
     private void ApplyQualityChange(string label)
     {
         if (_engine.ProcessId is null)
         {
-            AppendLog($"Qualité vidéo : {label} (au démarrage de la réception).");
+            AppendLog($"Video quality: {label} (when reception starts).");
             return;
         }
 
         if (_mirrorHwnd != IntPtr.Zero)
         {
-            AppendLog($"Qualité vidéo : {label} — appliquée à la prochaine connexion de l'iPhone.");
+            AppendLog($"Video quality: {label} — applied on the iPhone's next connection.");
             return;
         }
 
         _engine.Restart();
         _portraitFixes = 0;
-        AppendLog($"Qualité vidéo : {label} — moteur relancé.");
+        AppendLog($"Video quality: {label} — engine restarted.");
         RefreshState();
     }
 
@@ -286,7 +286,7 @@ public partial class MainWindow : Window
         }
 
         _measuring = true;
-        NetworkDetail.Text = "Mesure en cours…";
+        NetworkDetail.Text = "Measuring…";
         try
         {
             var sample = await QualityProbe.MeasureAsync(_settings.Port);
@@ -296,7 +296,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            AppendLog("Mesure réseau impossible : " + ex.Message);
+            AppendLog("Network measurement failed: " + ex.Message);
             UpdateNetworkCard(null);
             return null;
         }
@@ -310,36 +310,36 @@ public partial class MainWindow : Window
     {
         if (sample is null)
         {
-            NetworkTitle.Text = "Réseau indisponible";
-            NetworkDetail.Text = "Aucune passerelle ni session AirPlay à mesurer.";
+            NetworkTitle.Text = "Network unavailable";
+            NetworkDetail.Text = "No gateway or AirPlay session to measure.";
             return;
         }
 
         NetworkTitle.Text = sample.IsClient
             ? $"iPhone {sample.Peer}"
-            : $"Box / passerelle {sample.Peer}";
+            : $"Router / gateway {sample.Peer}";
 
         if (sample.AvgMs <= 0)
         {
             NetworkDetail.Text =
-                $"Pas de réponse (perte {sample.LossPercent:0} %) • {LinkText(sample)}. " +
-                "L'iPhone peut ignorer le ping : la mesure vers la box reste fiable.";
+                $"No response (loss {sample.LossPercent:0} %) • {LinkText(sample)}. " +
+                "The iPhone may ignore pings: measuring towards the router is still reliable.";
             return;
         }
 
-        var jitter = sample.JitterMs > 0 ? $"gigue {sample.JitterMs:0.0} ms" : "gigue nulle";
-        var loss = sample.LossPercent > 0 ? $"{sample.LossPercent:0} % de perte" : "aucune perte";
+        var jitter = sample.JitterMs > 0 ? $"jitter {sample.JitterMs:0.0} ms" : "no jitter";
+        var loss = sample.LossPercent > 0 ? $"{sample.LossPercent:0} % loss" : "no loss";
         NetworkDetail.Text =
-            $"Latence {sample.AvgMs:0} ms (min {sample.MinMs:0}, max {sample.MaxMs:0}, {jitter}) • {loss} • {LinkText(sample)}";
+            $"Latency {sample.AvgMs:0} ms (min {sample.MinMs:0}, max {sample.MaxMs:0}, {jitter}) • {loss} • {LinkText(sample)}";
     }
 
     private static string LinkText(NetworkSample sample) => sample.LinkMbps > 0
-        ? $"{(sample.Wireless ? "Wi-Fi" : "lien")} {sample.LinkMbps:0} Mbit/s"
-        : "débit inconnu";
+        ? $"{(sample.Wireless ? "Wi-Fi" : "link")} {sample.LinkMbps:0} Mbit/s"
+        : "unknown rate";
 
     private static string Describe(NetworkSample sample) => sample.AvgMs > 0
-        ? $"{sample.AvgMs:0} ms, gigue {sample.JitterMs:0.0} ms, perte {sample.LossPercent:0} %, {LinkText(sample)}"
-        : $"aucune réponse, perte {sample.LossPercent:0} %, {LinkText(sample)}";
+        ? $"{sample.AvgMs:0} ms, jitter {sample.JitterMs:0.0} ms, loss {sample.LossPercent:0} %, {LinkText(sample)}"
+        : $"no response, loss {sample.LossPercent:0} %, {LinkText(sample)}";
 
     private async void Measure_Click(object sender, RoutedEventArgs e)
     {
@@ -357,8 +357,8 @@ public partial class MainWindow : Window
             _settings.Save();
             UpdateQualityNote();
 
-            AppendLog($"Mesure : {Describe(sample)} → conseillé {QualityProfile.ById(recommended).Short}" +
-                      (_settings.Quality == "auto" ? " (appliqué à la prochaine connexion)." : "."));
+            AppendLog($"Measurement: {Describe(sample)} → recommended {QualityProfile.ById(recommended).Short}" +
+                      (_settings.Quality == "auto" ? " (applied on next connection)." : "."));
         }
         finally
         {
@@ -375,13 +375,13 @@ public partial class MainWindow : Window
 
         _settings.LowLatency = LowLatencyCheck.IsChecked == true;
         _settings.Save();
-        ApplyQualityChange(_settings.LowLatency ? "latence minimale" : "fluidité prioritaire");
+        ApplyQualityChange(_settings.LowLatency ? "minimum latency" : "smoothness first");
     }
 
     /// <summary>
-    /// Maintient la fenêtre miroir au format iPhone. GStreamer redimensionne sa
-    /// fenêtre à l'arrivée de la première image (et à chaque rotation) : un seul
-    /// dimensionnement au moment de la découverte ne tient pas.
+    /// Keeps the mirror window in the iPhone shape. GStreamer resizes its window
+    /// when the first frame arrives (and on every rotation): sizing it once at
+    /// discovery time does not hold.
     /// </summary>
     private void EnforcePortraitWindow()
     {
@@ -395,8 +395,8 @@ public partial class MainWindow : Window
             return;
         }
 
-        // On arrête de nous battre avec un redimensionnement manuel au bout de
-        // quelques tentatives, sauf si la fenêtre redevient démesurée (rotation).
+        // Stop fighting manual resizes after a few attempts, unless the window
+        // becomes oversized again (rotation).
         if (_portraitFixes >= MaxPortraitFixes && !MirrorWindow.IsOversized(_mirrorHwnd))
         {
             return;
@@ -410,7 +410,7 @@ public partial class MainWindow : Window
             if (_portraitFixes <= 2)
             {
                 var (width, height) = MirrorWindow.SizeOf(_mirrorHwnd);
-                AppendLog($"Fenêtre miroir au format iPhone ({width}x{height}).");
+                AppendLog($"iPhone-shaped mirror window ({width}x{height}).");
             }
         }
     }
@@ -420,7 +420,7 @@ public partial class MainWindow : Window
         var running = _engine.ProcessId is not null;
         var connected = _mirrorHwnd != IntPtr.Zero;
 
-        var startText = running ? "Arrêter la réception" : "Démarrer la réception";
+        var startText = running ? "Stop receiving" : "Start receiving";
         if (!Equals(StartButton.Content, startText))
         {
             StartButton.Content = startText;
@@ -438,29 +438,29 @@ public partial class MainWindow : Window
 
         if (_enginePath is null)
         {
-            SetStatus("Moteur introuvable", "MutedBrush",
-                "Installez le moteur AirPlay (uxplay.exe) pour activer la réception.");
+            SetStatus("Engine not found", "MutedBrush",
+                "Install the AirPlay engine (uxplay.exe) to enable reception.");
         }
         else if (!running)
         {
-            SetStatus("Récepteur arrêté", "MutedBrush",
-                "Démarrez la réception : ce PC apparaîtra dans « Recopie de l'écran » sur l'iPhone.");
+            SetStatus("Receiver stopped", "MutedBrush",
+                "Start receiving: this PC will appear in \"Screen Mirroring\" on the iPhone.");
         }
         else if (!connected)
         {
-            SetStatus("Prêt — en attente de l'iPhone", "AccentBrush",
-                $"Appareil : « {_engine.ServerName} » • ports {_settings.Port}-{_settings.Port + 2} • même Wi-Fi requis.");
+            SetStatus("Ready — waiting for the iPhone", "AccentBrush",
+                $"Device: \"{_engine.ServerName}\" • ports {_settings.Port}-{_settings.Port + 2} • same Wi-Fi required.");
         }
         else
         {
-            SetStatus("iPhone connecté", "OkBrush",
-                "Miroir affiché dans sa fenêtre. « Plein écran » pour l'agrandir.");
+            SetStatus("iPhone connected", "OkBrush",
+                "Mirror shown in its window. Use \"Full screen\" to enlarge it.");
         }
     }
 
     private void SetStatus(string title, string brushKey, string detail)
     {
-        // Évite de reconstruire les libellés à chaque tick (source de saccades UI).
+        // Avoid rebuilding the labels on every tick (a source of UI stutter).
         if (StatusTitle.Text != title)
         {
             StatusTitle.Text = title;
@@ -486,8 +486,8 @@ public partial class MainWindow : Window
             return;
         }
 
-        // Le journal est mis à jour par lots (FlushLog) : réécrire la zone de
-        // texte à chaque ligne du moteur provoquait des à-coups de l'interface.
+        // The log is updated in batches (FlushLog): rewriting the text box on
+        // every engine line made the UI hitch.
         _pendingLog.Enqueue($"{DateTime.Now:HH:mm:ss}  {line}");
     }
 
@@ -549,7 +549,7 @@ public partial class MainWindow : Window
         }
     }
 
-    /// <summary>Reflète dans l'interface un volume modifié hors de l'application.</summary>
+    /// <summary>Reflects in the UI a volume changed outside the application.</summary>
     private void SyncVolumeIfChanged()
     {
         if (VolumeSlider.IsMouseCaptureWithin)
@@ -594,7 +594,7 @@ public partial class MainWindow : Window
         if (_engine.ProcessId is not null)
         {
             _engine.Stop();
-            AppendLog("Réception arrêtée.");
+            AppendLog("Reception stopped.");
         }
         else
         {
@@ -608,7 +608,7 @@ public partial class MainWindow : Window
     {
         _engine.DisconnectClient();
         _mirrorHwnd = IntPtr.Zero;
-        AppendLog("Déconnexion : session AirPlay coupée, récepteur relancé.");
+        AppendLog("Disconnected: AirPlay session closed, receiver restarted.");
         RefreshState();
     }
 
@@ -616,7 +616,7 @@ public partial class MainWindow : Window
     {
         if (_mirrorHwnd == IntPtr.Zero)
         {
-            AppendLog("Aucune fenêtre miroir active.");
+            AppendLog("No active mirror window.");
             return;
         }
 
@@ -625,7 +625,7 @@ public partial class MainWindow : Window
         var fullscreen = MirrorWindow.IsFullscreen(_mirrorHwnd);
         if (!fullscreen)
         {
-            // Retour en fenêtre : on réapplique tout de suite le format iPhone.
+            // Back to a window: reapply the iPhone shape right away.
             _portraitFixes = 0;
             if (_settings.FitIPhoneWindow)
             {
@@ -635,8 +635,8 @@ public partial class MainWindow : Window
 
         var (width, height) = MirrorWindow.SizeOf(_mirrorHwnd);
         AppendLog(fullscreen
-            ? $"Miroir en plein écran ({width}x{height})."
-            : $"Miroir de nouveau en fenêtre ({width}x{height}).");
+            ? $"Mirror in full screen ({width}x{height})."
+            : $"Mirror back in a window ({width}x{height}).");
     }
 
     private void Fit_Changed(object sender, RoutedEventArgs e)
@@ -687,9 +687,9 @@ public partial class MainWindow : Window
 
         if (_engine.ProcessId is not null && _mirrorHwnd == IntPtr.Zero)
         {
-            // Le nom est annoncé au démarrage du moteur : on relance à froid.
+            // The name is announced when the engine starts: restart it cold.
             _engine.Restart();
-            AppendLog($"Nom du récepteur : « {name} ».");
+            AppendLog($"Receiver name: \"{name}\".");
         }
     }
 
@@ -699,12 +699,12 @@ public partial class MainWindow : Window
         var exe = _enginePath;
         if (exe is null)
         {
-            AppendLog("Moteur introuvable : pare-feu non configuré.");
+            AppendLog("Engine not found: firewall not configured.");
             return;
         }
 
-        // Profile Any : un Wi-Fi domestique est très souvent classé « Public » par
-        // Windows, et une règle limitée à « Private » n'aurait alors aucun effet.
+        // Profile Any: a home Wi-Fi is very often classified "Public" by Windows,
+        // and a rule limited to "Private" would then have no effect.
         var command =
             $"New-NetFirewallRule -DisplayName 'AirMirror (UxPlay)' -Direction Inbound " +
             $"-Program '{exe}' -Action Allow -Profile Any -Protocol Any -ErrorAction Stop";
@@ -721,15 +721,15 @@ public partial class MainWindow : Window
             psi.ArgumentList.Add(command);
 
             Process.Start(psi);
-            AppendLog("Autorisation UAC demandée : acceptez pour que l'iPhone voie ce PC.");
+            AppendLog("UAC prompt requested: accept it so the iPhone can see this PC.");
         }
         catch (Exception ex)
         {
-            AppendLog("Pare-feu : " + ex.Message);
+            AppendLog("Firewall: " + ex.Message);
         }
     }
 
-    // ======================= Fenêtre =======================
+    // ======================= Window =======================
 
     private void Header_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
@@ -740,7 +740,7 @@ public partial class MainWindow : Window
 
         try
         {
-            // DragMove lève une exception si le bouton est relâché trop vite.
+            // DragMove throws if the button is released too quickly.
             DragMove();
         }
         catch (InvalidOperationException)

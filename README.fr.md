@@ -1,5 +1,10 @@
 # AirMirror — récepteur AirPlay pour Windows
 
+> **Version française conservée pour référence.** L'application, son journal et le README
+> principal sont désormais en anglais ([README.md](README.md)) : les lignes de journal
+> citées plus bas sont celles de l'ancienne interface française, elles ne sont plus
+> produites par l'application.
+
 Transforme un PC Windows en récepteur AirPlay : l'écran de l'iPhone s'affiche **dans une
 fenêtre au format iPhone** (pas en plein écran), avec le son sur les haut-parleurs ou le
 casque du PC.

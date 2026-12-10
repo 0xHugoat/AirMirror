@@ -7,9 +7,9 @@ using System.Text;
 namespace AirMirror.Services;
 
 /// <summary>
-/// Contrôle de la fenêtre vidéo créée par GStreamer (le miroir lui-même).
-/// Objectif : une fenêtre au format iPhone, déplaçable, jamais plein écran
-/// par défaut — le plein écran reste une action explicite de l'utilisateur.
+/// Control of the video window created by GStreamer (the mirror itself).
+/// Goal: an iPhone-shaped window, movable, never full screen by default —
+/// full screen stays an explicit user action.
 /// </summary>
 public static class MirrorWindow
 {
@@ -35,12 +35,12 @@ public static class MirrorWindow
     private const int SwRestore = 9;
     private const int SwShownormal = 1;
 
-    /// <summary>Proportion d'écran visée pour une fenêtre « iPhone » (h / l).</summary>
+    /// <summary>Target screen ratio for an "iPhone" window (h / w).</summary>
     private const double PhoneRatio = 19.5 / 9.0;
 
-    // Marges observées sur une fenêtre Windows 11 standard à 100 % : 39 px de
-    // bordure haute, 8 px de cadre de chaque côté. Elles servent uniquement de
-    // repli quand la fenêtre n'a pas encore de zone cliente mesurable.
+    // Margins observed on a standard Windows 11 window at 100 %: 39 px of top
+    // border, 8 px of frame on each side. They are only a fallback when the
+    // window has no measurable client area yet.
     private const int FallbackCaptionHeight = 39;
     private const int FallbackFrameWidth = 8;
 
@@ -125,7 +125,7 @@ public static class MirrorWindow
         public int dwFlags;
     }
 
-    /// <summary>Fenêtre principale (non possédée, visible) du processus uxplay.</summary>
+    /// <summary>Main (unowned, visible) window of the uxplay process.</summary>
     public static IntPtr Find(int processId)
     {
         var best = IntPtr.Zero;
@@ -188,14 +188,14 @@ public static class MirrorWindow
             return;
         }
 
-        // SWP_NOZORDER annulerait le changement de plan : on ne l'utilise pas ici.
+        // SWP_NOZORDER would cancel the z-order change: not used here.
         SetWindowPos(hWnd, on ? HwndTopMost : HwndNoTopMost, 0, 0, 0, 0,
             SwpNoSize | SwpNoMove | SwpNoActivate);
     }
 
     /// <summary>
-    /// Donne à la fenêtre miroir un format iPhone (9:19,5), centré, occupant
-    /// ~85 % de la hauteur de l'écran. Fenêtré, donc déplaçable et redimensionnable.
+    /// Gives the mirror window an iPhone shape (9:19.5), centered, taking ~85 %
+    /// of the screen height. Windowed, so movable and resizable.
     /// </summary>
     public static bool ApplyPortrait(IntPtr hWnd)
     {
@@ -204,7 +204,7 @@ public static class MirrorWindow
             return false;
         }
 
-        // Une fenêtre maximisée ignorerait SetWindowPos : on la restaure d'abord.
+        // A maximized window would ignore SetWindowPos: restore it first.
         if (IsZoomed(hWnd))
         {
             ShowWindow(hWnd, SwRestore);
@@ -219,9 +219,9 @@ public static class MirrorWindow
     }
 
     /// <summary>
-    /// Taille cible « format iPhone » pour l'écran courant. Le calcul porte sur
-    /// la zone *cliente* (là où la vidéo s'affiche) : c'est elle qui doit avoir
-    /// le rapport 9:19,5, sinon l'image est entourée de bandes noires.
+    /// Target "iPhone shaped" size for the current screen. The computation uses
+    /// the *client* area (where the video shows): that is what must have the
+    /// 9:19.5 ratio, otherwise the picture gets black bars.
     /// </summary>
     private static (int Width, int Height) PortraitSize(IntPtr hWnd)
     {
@@ -248,9 +248,9 @@ public static class MirrorWindow
     }
 
     /// <summary>
-    /// Épaisseur réelle du cadre de la fenêtre (bordure + barre de titre),
-    /// mesurée sur la fenêtre elle-même : elle dépend du thème et de la mise à
-    /// l'échelle de l'écran, une constante en pixels serait fausse ailleurs.
+    /// Real thickness of the window frame (border + title bar), measured on the
+    /// window itself: it depends on the theme and on the display scaling, a
+    /// pixel constant would be wrong elsewhere.
     /// </summary>
     private static (int FrameWidth, int NonClientHeight) NonClient(IntPtr hWnd)
     {
@@ -271,7 +271,7 @@ public static class MirrorWindow
         return (FallbackFrameWidth, FallbackCaptionHeight);
     }
 
-    /// <summary>Vrai si la fenêtre a déjà (à peu près) le format iPhone visé.</summary>
+    /// <summary>True if the window already has (roughly) the target iPhone shape.</summary>
     public static bool IsPortraitSized(IntPtr hWnd, int tolerance)
     {
         if (hWnd == IntPtr.Zero || IsZoomed(hWnd) || !GetWindowRect(hWnd, out var rect))
@@ -285,9 +285,9 @@ public static class MirrorWindow
     }
 
     /// <summary>
-    /// Vrai si la fenêtre dépasse franchement l'espace de travail : signe que
-    /// GStreamer l'a redimensionnée (première image, rotation) et qu'il faut
-    /// réapplquer le format iPhone même après les tentatives initiales.
+    /// True if the window clearly exceeds the work area: a sign that GStreamer
+    /// resized it (first frame, rotation) and that the iPhone shape must be
+    /// applied again even after the initial attempts.
     /// </summary>
     public static bool IsOversized(IntPtr hWnd)
     {
@@ -307,7 +307,7 @@ public static class MirrorWindow
     public static (int Width, int Height) SizeOf(IntPtr hWnd) =>
         GetWindowRect(hWnd, out var rect) ? (rect.Right - rect.Left, rect.Bottom - rect.Top) : (0, 0);
 
-    /// <summary>Oublie les fenêtres détruites (sinon le plein écran garde des entrées mortes).</summary>
+    /// <summary>Forgets destroyed windows (otherwise full screen keeps dead entries).</summary>
     public static void PruneClosedWindows()
     {
         foreach (var dead in FullscreenFrames.Keys.Where(key => !IsWindow(key)).ToList())

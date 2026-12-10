@@ -26,7 +26,7 @@
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
-            <!-- ============ Barre de titre ============ -->
+            <!-- ============ Title bar ============ -->
             <Grid Grid.Row="0" Background="Transparent" MouseLeftButtonDown="Header_MouseLeftButtonDown">
                 <StackPanel Orientation="Horizontal" Margin="16,0,0,0" VerticalAlignment="Center">
                     <Border Width="26" Height="26" CornerRadius="8" Background="{StaticResource AccentBrush}">
@@ -35,7 +35,7 @@
                     </Border>
                     <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
                         <TextBlock Text="AirMirror" Style="{StaticResource Title}" />
-                        <TextBlock Text="Récepteur AirPlay pour Windows" Style="{StaticResource Caption}"
+                        <TextBlock Text="AirPlay receiver for Windows" Style="{StaticResource Caption}"
                                    Margin="0,1,0,0" />
                     </StackPanel>
                 </StackPanel>
@@ -48,11 +48,11 @@
                 </StackPanel>
             </Grid>
 
-            <!-- ============ Contenu ============ -->
+            <!-- ============ Content ============ -->
             <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="16,2,16,0">
                 <StackPanel>
 
-                    <!-- Statut -->
+                    <!-- Status -->
                     <Border Background="{StaticResource CardBrush}" CornerRadius="12" Padding="14"
                             BorderBrush="{StaticResource LineBrush}" BorderThickness="1">
                         <Grid>
@@ -64,36 +64,36 @@
                                      Fill="{StaticResource MutedBrush}"
                                      VerticalAlignment="Top" Margin="1,5,11,0" />
                             <StackPanel Grid.Column="1">
-                                <TextBlock x:Name="StatusTitle" Text="Récepteur arrêté"
+                                <TextBlock x:Name="StatusTitle" Text="Receiver stopped"
                                            FontSize="14.5" FontWeight="SemiBold" />
                                 <TextBlock x:Name="StatusDetail" Style="{StaticResource Caption}"
                                            Margin="0,3,0,0"
-                                           Text="Démarrez la réception pour que ce PC apparaisse sur l'iPhone." />
+                                           Text="Start the receiver so this PC shows up on the iPhone." />
                             </StackPanel>
                         </Grid>
                     </Border>
 
-                    <!-- Moteur manquant -->
+                    <!-- Missing engine -->
                     <Border x:Name="EngineWarning" Visibility="Collapsed" CornerRadius="12"
                             Padding="13" Margin="0,10,0,0" Background="#1E1A10"
                             BorderBrush="#3A3320" BorderThickness="1">
                         <StackPanel>
-                            <TextBlock Text="Moteur AirPlay introuvable" FontWeight="SemiBold"
+                            <TextBlock Text="AirPlay engine not found" FontWeight="SemiBold"
                                        Foreground="{StaticResource WarnBrush}" />
                             <TextBlock Style="{StaticResource Caption}" Margin="0,3,0,0"
-                                       Text="uxplay.exe n'a pas été trouvé. Lancez scripts/build-engine.sh dans un terminal MSYS2 UCRT64, ou indiquez son chemin dans %APPDATA%\AirMirror\settings.json (EnginePath)." />
+                                       Text="uxplay.exe was not found. Run scripts/build-engine.sh in an MSYS2 UCRT64 terminal, or set its path in %APPDATA%\AirMirror\settings.json (EnginePath)." />
                         </StackPanel>
                     </Border>
 
-                    <!-- Nom -->
-                    <TextBlock Text="NOM AFFICHÉ SUR L'IPHONE" Style="{StaticResource SectionLabel}"
+                    <!-- Name -->
+                    <TextBlock Text="NAME SHOWN ON THE IPHONE" Style="{StaticResource SectionLabel}"
                                Margin="2,18,0,6" />
                     <TextBox x:Name="NameBox" Style="{StaticResource FieldBox}"
                              LostKeyboardFocus="NameBox_LostFocus" KeyDown="NameBox_KeyDown" />
 
                     <!-- Volume -->
                     <Grid Margin="2,18,0,4">
-                        <TextBlock Text="VOLUME DE SORTIE" Style="{StaticResource SectionLabel}" Margin="0" />
+                        <TextBlock Text="OUTPUT VOLUME" Style="{StaticResource SectionLabel}" Margin="0" />
                         <TextBlock x:Name="VolumeText" Text="—" Style="{StaticResource Caption}"
                                    HorizontalAlignment="Right" FontWeight="SemiBold"
                                    Foreground="{StaticResource TextBrush}" />
@@ -102,12 +102,12 @@
                             Minimum="0" Maximum="100" SmallChange="1" LargeChange="5"
                             ValueChanged="VolumeSlider_ValueChanged" />
                     <CheckBox x:Name="MuteCheck" Style="{StaticResource Switch}"
-                              Content="Couper le son du PC" Margin="0,10,0,0"
+                              Content="Mute the PC" Margin="0,10,0,0"
                               Checked="Mute_Changed" Unchecked="Mute_Changed" />
 
                     <!-- Actions -->
                     <Button x:Name="StartButton" Style="{StaticResource PrimaryButton}"
-                            Content="Démarrer la réception" Margin="0,20,0,0"
+                            Content="Start receiving" Margin="0,20,0,0"
                             Click="StartStop_Click" />
 
                     <Grid Margin="0,8,0,0">
@@ -117,15 +117,15 @@
                             <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
                         <Button x:Name="DisconnectButton" Style="{StaticResource SecondaryButton}"
-                                Content="Déconnecter" Click="Disconnect_Click" />
+                                Content="Disconnect" Click="Disconnect_Click" />
                         <Button x:Name="FullscreenButton" Grid.Column="2"
                                 Style="{StaticResource SecondaryButton}"
-                                Content="Plein écran" Click="Fullscreen_Click" />
+                                Content="Full screen" Click="Fullscreen_Click" />
                     </Grid>
 
-                    <!-- Qualité vidéo -->
+                    <!-- Video quality -->
                     <Grid Margin="2,18,0,6">
-                        <TextBlock Text="QUALITÉ VIDÉO" Style="{StaticResource SectionLabel}" Margin="0" />
+                        <TextBlock Text="VIDEO QUALITY" Style="{StaticResource SectionLabel}" Margin="0" />
                         <TextBlock x:Name="QualityNote" Text="—" Style="{StaticResource Caption}"
                                    HorizontalAlignment="Right" FontWeight="SemiBold"
                                    Foreground="{StaticResource TextBrush}" />
@@ -133,7 +133,7 @@
                     <ComboBox x:Name="QualityBox" Style="{StaticResource Dropdown}"
                               SelectionChanged="Quality_Changed" />
 
-                    <!-- Réseau / latence mesurée -->
+                    <!-- Network / measured latency -->
                     <Border Background="{StaticResource CardBrush}" CornerRadius="12" Padding="12,10"
                             BorderBrush="{StaticResource LineBrush}" BorderThickness="1" Margin="0,8,0,0">
                         <Grid>
@@ -142,34 +142,34 @@
                                 <RowDefinition Height="Auto" />
                             </Grid.RowDefinitions>
                             <Grid>
-                                <TextBlock x:Name="NetworkTitle" Text="Réseau" FontSize="12.5"
+                                <TextBlock x:Name="NetworkTitle" Text="Network" FontSize="12.5"
                                            FontWeight="SemiBold" VerticalAlignment="Center" />
-                                <Button x:Name="MeasureButton" Content="Mesurer" Click="Measure_Click"
+                                <Button x:Name="MeasureButton" Content="Measure" Click="Measure_Click"
                                         HorizontalAlignment="Right" Height="26" Width="78"
                                         Style="{StaticResource SecondaryButton}" FontSize="11.5" />
                             </Grid>
                             <TextBlock x:Name="NetworkDetail" Grid.Row="1" Style="{StaticResource Caption}"
                                        Margin="0,4,90,0"
-                                       Text="Latence non mesurée. « Mesurer » teste le lien vers l'iPhone (ou la box)." />
+                                       Text="Latency not measured yet. &quot;Measure&quot; tests the link to the iPhone (or the router)." />
                         </Grid>
                     </Border>
 
                     <!-- Options -->
                     <CheckBox x:Name="LowLatencyCheck" Style="{StaticResource Switch}"
-                              Content="Latence minimale (sans lissage par horodatage)"
+                              Content="Minimum latency (no timestamp smoothing)"
                               Margin="0,14,0,0" Checked="LowLatency_Changed" Unchecked="LowLatency_Changed" />
                     <CheckBox x:Name="FitCheck" Style="{StaticResource Switch}"
-                              Content="Fenêtre au format iPhone (pas plein écran)"
+                              Content="iPhone-shaped window (not full screen)"
                               Margin="0,14,0,0" Checked="Fit_Changed" Unchecked="Fit_Changed" />
                     <CheckBox x:Name="TopMostCheck" Style="{StaticResource Switch}"
-                              Content="Miroir toujours au premier plan"
+                              Content="Keep the mirror always on top"
                               Margin="0,10,0,0" Checked="TopMost_Changed" Unchecked="TopMost_Changed" />
 
                     <Button x:Name="FirewallButton" Style="{StaticResource SecondaryButton}"
-                            Content="Autoriser le pare-feu Windows" Margin="0,14,0,0"
+                            Content="Allow through Windows Firewall" Margin="0,14,0,0"
                             Click="Firewall_Click" />
 
-                    <!-- Journal -->
+                    <!-- Log -->
                     <Border Background="{StaticResource CardBrush}" CornerRadius="12"
                             BorderBrush="{StaticResource LineBrush}" BorderThickness="1"
                             Margin="0,16,0,0" Padding="12,10,12,10">
@@ -178,7 +178,7 @@
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="86" />
                             </Grid.RowDefinitions>
-                            <TextBlock Text="JOURNAL DU MOTEUR" Style="{StaticResource SectionLabel}"
+                            <TextBlock Text="ENGINE LOG" Style="{StaticResource SectionLabel}"
                                        Margin="0,0,0,6" />
                             <TextBox x:Name="LogBox" Grid.Row="1" Style="{StaticResource LogBox}" />
                         </Grid>
@@ -187,9 +187,9 @@
                 </StackPanel>
             </ScrollViewer>
 
-            <!-- ============ Pied de page ============ -->
+            <!-- ============ Footer ============ -->
             <TextBlock Grid.Row="2" Style="{StaticResource Caption}" Margin="17,12,17,14"
-                       Text="iPhone → Centre de contrôle → Recopie de l'écran. Les deux appareils doivent être sur le même Wi-Fi. Protocole non documenté par Apple : usage personnel." />
+                       Text="iPhone → Control Center → Screen Mirroring. Both devices must be on the same Wi-Fi. Protocol not documented by Apple: personal use only." />
         </Grid>
     </Border>
 </Window>

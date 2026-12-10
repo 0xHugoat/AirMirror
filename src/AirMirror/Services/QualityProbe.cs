@@ -9,7 +9,7 @@ using System.Threading.Tasks;
 
 namespace AirMirror.Services;
 
-/// <summary>Résultat d'une mesure réseau (latence aller-retour, gigue, perte, débit du lien).</summary>
+/// <summary>Result of a network measurement (round-trip latency, jitter, loss, link rate).</summary>
 public sealed record NetworkSample(
     string Peer,
     bool IsClient,
@@ -22,11 +22,11 @@ public sealed record NetworkSample(
     bool Wireless);
 
 /// <summary>
-/// Mesure la liaison entre le PC et l'iPhone : ICMP vers l'iPhone quand une
-/// session AirPlay est ouverte (adresse lue dans la table TCP du moteur), sinon
-/// vers la passerelle par défaut. Le débit du lien est lu dans Windows
-/// (<see cref="NetworkInterface.Speed"/>), sans élévation ni permission de
-/// localisation.
+/// Measures the link between the PC and the iPhone: ICMP to the iPhone when an
+/// AirPlay session is open (address read from the engine's TCP table), otherwise
+/// to the default gateway. The link rate is read from Windows
+/// (<see cref="NetworkInterface.Speed"/>), with no elevation and no location
+/// permission.
 /// </summary>
 public static class QualityProbe
 {
@@ -99,8 +99,8 @@ public static class QualityProbe
     }
 
     /// <summary>
-    /// Cible de la mesure : l'iPhone connecté (connexion TCP vers les ports du
-    /// moteur), sinon la passerelle par défaut (représentative du Wi-Fi local).
+    /// Measurement target: the connected iPhone (TCP connection to the engine's
+    /// ports), otherwise the default gateway (representative of the local Wi-Fi).
     /// </summary>
     private static (IPAddress Address, bool IsClient)? ResolveTarget(int controlPort)
     {
@@ -120,7 +120,7 @@ public static class QualityProbe
         }
         catch
         {
-            // Table TCP indisponible : on mesure la passerelle.
+            // TCP table unavailable: measure the gateway instead.
         }
 
         var gateway = Gateway();
@@ -150,13 +150,13 @@ public static class QualityProbe
         }
         catch
         {
-            // Pas de passerelle exploitable.
+            // No usable gateway.
         }
 
         return null;
     }
 
-    /// <summary>Débit négocié du lien actif (Wi-Fi prioritaire : c'est le chemin de l'iPhone).</summary>
+    /// <summary>Negotiated rate of the active link (Wi-Fi first: that is the iPhone's path).</summary>
     private static (double Mbps, bool Wireless) LinkInfo()
     {
         var best = 0.0;
@@ -185,7 +185,7 @@ public static class QualityProbe
         }
         catch
         {
-            // Débit inconnu : la recommandation se rabattra sur la latence seule.
+            // Unknown rate: the recommendation will fall back to latency alone.
         }
 
         return (best, false);
