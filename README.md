@@ -1,242 +1,261 @@
-# AirMirror — récepteur AirPlay pour Windows
+# AirMirror — AirPlay receiver for Windows
 
-Transforme un PC Windows en récepteur AirPlay : l'écran de l'iPhone s'affiche **dans une
-fenêtre au format iPhone** (pas en plein écran), avec le son sur les haut-parleurs ou le
-casque du PC.
+Turns a Windows PC into an AirPlay receiver: the iPhone screen appears **in an
+iPhone-shaped window** (not full screen), with the sound on the PC's speakers or headset.
 
-Utilisation : iPhone → Centre de contrôle → **Recopie de l'écran** → choisir le PC.
-Aucune application à installer sur l'iPhone. Aucun contrôle de l'iPhone depuis le PC.
+How to use it: iPhone → Control Center → **Screen Mirroring** → pick the PC.
+No app to install on the iPhone. No control of the iPhone from the PC.
+
+_French version: [README.fr.md](README.fr.md)._
 
 ---
 
-## 1. Décision d'architecture (et pourquoi)
+## 1. Architecture decision (and why)
 
-### Ce qu'AirPlay exige réellement
+### What AirPlay actually requires
 
-La recopie d'écran AirPlay n'est pas un simple flux RTSP + H.264 :
+AirPlay screen mirroring is not a plain RTSP + H.264 stream:
 
-| Brique | Rôle | Difficulté |
+| Brick | Role | Difficulty |
 |---|---|---|
-| mDNS/DNS-SD (`_airplay._tcp`, `_raop._tcp`) | faire apparaître le PC dans la liste iPhone | faisable |
-| `/info`, `SETUP`, `RECORD`, `/stream` | négociation de la session | faisable (plists binaires) |
-| **FairPlay (fp-setup + SAP)** | échange de clés AES de la session | **clés issues du rétro-ingénierie** |
-| H.264 chiffré AES-CTR | la vidéo elle-même | nécessite les clés ci-dessus |
-| AAC + NTP | audio + synchro labiale | faisable |
+| mDNS/DNS-SD (`_airplay._tcp`, `_raop._tcp`) | make the PC show up in the iPhone list | doable |
+| `/info`, `SETUP`, `RECORD`, `/stream` | session negotiation | doable (binary plists) |
+| **FairPlay (fp-setup + SAP)** | AES session key exchange | **keys come from reverse engineering** |
+| AES-CTR encrypted H.264 | the video itself | needs those keys |
+| AAC + NTP | audio + lip sync | doable |
 
-Le point bloquant est FairPlay : sans les clés de session, le flux vidéo reçu est
-indéchiffrable. Ces clés ne sont pas publiques ; elles proviennent de la bibliothèque
-`playfair` (rétro-ingénierie), utilisée par tous les récepteurs libres (RPiPlay, UxPlay,
-shairport-sync, airplay2-receiver). Réécrire cette partie « proprement » n'est pas possible
-sans partenariat Apple.
+FairPlay is the blocker: without the session keys the received video cannot be decrypted.
+Those keys are not public; they come from the `playfair` library (reverse engineered),
+used by every free receiver (RPiPlay, UxPlay, shairport-sync, airplay2-receiver).
+Rewriting that part "cleanly" is not possible without an Apple partnership.
 
-### Choix retenu
+### Chosen design
 
 ```
 ┌──────────────────────────────┐
-│ AirMirror (WPF / .NET)       │  interface, volume, fenêtre miroir, pare-feu
+│ AirMirror (WPF / .NET)       │  UI, volume, mirror window, firewall
 │  MainWindow / Services       │
 └──────────────┬───────────────┘
-               │ processus enfant (arguments + logs)
+               │ child process (arguments + logs)
 ┌──────────────▼───────────────┐
-│ uxplay.exe  (moteur AirPlay) │  mDNS, FairPlay, H.264/AAC, GStreamer
-│  GStreamer : d3d11videosink  │  → fenêtre vidéo native (celle qu'on redimensionne)
-│              wasapisink      │  → périphérique audio par défaut de Windows
+│ uxplay.exe  (AirPlay engine) │  mDNS, FairPlay, H.264/AAC, GStreamer
+│  GStreamer : d3d11videosink  │  → native video window (the one we resize)
+│              wasapisink      │  → Windows default audio device
 └──────────────────────────────┘
 ```
 
-* **Moteur** : [UxPlay](https://github.com/FDH2/UxPlay) (GPLv3), la seule implémentation
-  AirPlay *miroir* maintenue et compatible iOS récent. Compilée depuis `master` (1.74+)
-  car cette branche embarque son propre répondeur mDNS : **pas besoin d'installer le
-  Bonjour SDK d'Apple**.
-* **Application** : WPF/.NET, sans aucune dépendance NuGet, qui apporte ce que le moteur
-  ne fait pas : interface moderne, contrôle du volume, format de fenêtre « iPhone »,
-  plein écran à la demande, déconnexion, règle de pare-feu, état de connexion.
+* **Engine**: [UxPlay](https://github.com/FDH2/UxPlay) (GPLv3), the only maintained
+  AirPlay *mirroring* implementation that works with recent iOS. Built from `master`
+  (1.74+) because that branch ships its own mDNS responder: **no need to install Apple's
+  Bonjour SDK**.
+* **Application**: WPF/.NET, zero NuGet dependencies, adding what the engine does not do:
+  a modern UI, volume control, the "iPhone" window shape, full screen on demand,
+  disconnect, firewall rule, connection status.
 
-### Ce que le protocole ne permet pas (et qui est donc assumé)
+### What the protocol does not allow (and is therefore assumed)
 
-AirPlay est **unidirectionnel** : l'iPhone envoie image + son, le récepteur ne peut pas
-piloter le téléphone (ni souris, ni clavier, ni modification du contenu). Les fonctions
-demandées « ne pas contrôler l'iPhone / ne rien installer sur l'iPhone » sont donc
-naturellement respectées — ce n'est pas une limitation de cette application mais du
-protocole.
+AirPlay is **one-way**: the iPhone sends picture + sound, the receiver cannot drive the
+phone (no mouse, no keyboard, no content change). The requests "do not control the iPhone /
+install nothing on the iPhone" are therefore respected by nature — that is not a
+limitation of this app but of the protocol.
 
 ---
 
-## 2. Licences et restrictions Apple — à lire avant toute diffusion
+## 2. Licensing and Apple restrictions — read before distributing anything
 
-* **AirPlay n'est pas un protocole public.** Apple ne publie pas de spécification de
-  réception ; les récepteurs officiels (AirServer, Reflector, téléviseurs, enceintes)
-  passent par le programme **MFi**, avec puce d'authentification et échange de clés
-  **MFi-SAP** (AES-128, ECDH Curve25519, signature RSA par la puce).
-  Source : [Apple — Verifying accessories](https://support.apple.com/guide/security/verifying-accessories-sec70a4f377d/web).
-* **UxPlay est GPLv3.** Le moteur utilise `playfair`, bibliothèque GPL dont le README
-  d'UxPlay dit lui-même : *« The legal status of that library is unclear »*.
-* **Conséquence pratique** :
-  * usage **personnel / expérimental** : c'est le cadre de ce projet ;
-  * **redistribution** de l'application avec le moteur ⇒ l'ensemble doit rester sous
-    GPLv3, sources incluses (copyleft), et le risque lié aux constantes FairPlay
-    (copyright Apple / DMCA §1201) reste entier ;
-  * **produit commercial** ⇒ passer par une licence MFi ou un SDK de réception licencié
-    (AirServer, etc.). Ce projet n'est pas un substitut à une licence Apple.
+* **AirPlay is not a public protocol.** Apple publishes no reception specification;
+  official receivers (AirServer, Reflector, TVs, speakers) go through the **MFi** program,
+  with an authentication chip and the **MFi-SAP** key exchange (AES-128, ECDH Curve25519,
+  RSA signature by the chip).
+  Source: [Apple — Verifying accessories](https://support.apple.com/guide/security/verifying-accessories-sec70a4f377d/web).
+* **UxPlay is GPLv3.** The engine uses `playfair`, a GPL library whose own README says:
+  *"The legal status of that library is unclear"*.
+* **Practical consequence**:
+  * **personal / experimental** use: that is the scope of this project;
+  * **redistributing** the app with the engine ⇒ the whole must stay GPLv3, sources
+    included (copyleft), and the risk tied to the FairPlay constants (Apple copyright /
+    DMCA §1201) remains;
+  * **commercial product** ⇒ get an MFi licence or a licensed reception SDK (AirServer,
+    etc.). This project is not a substitute for an Apple licence.
 
-Rien dans ce dépôt ne contourne un DRM de contenu : les vidéos protégées (Apple TV,
-Netflix…) s'affichent en noir, comme sur tout récepteur non certifié.
+Nothing in this repository bypasses a content DRM: protected videos (Apple TV, Netflix…)
+show up black, as on any uncertified receiver.
 
 ---
 
 ## 3. Installation
 
-### Pré-requis
+### Requirements
 
-* Windows 10/11 64 bits, .NET SDK 8+ (testé avec .NET 11).
-* iPhone et PC sur **le même réseau Wi-Fi** (le profil réseau Windows doit être
-  « Privé »).
+* Windows 10/11 64-bit, .NET SDK 8+ (tested with .NET 11).
+* iPhone and PC on **the same Wi-Fi network** (the Windows network profile should be
+  "Private").
 
-### a) Compiler le moteur AirPlay (une seule fois, ~5-10 min)
+### a) Build the AirPlay engine (once, ~5-10 min)
 
-1. Installer MSYS2 : `winget install MSYS2.MSYS2` (chemin par défaut `C:\msys64`).
-2. Ouvrir un terminal **MSYS2 UCRT64** et lancer :
+1. Install MSYS2: `winget install MSYS2.MSYS2` (default path `C:\msys64`).
+2. Open an **MSYS2 UCRT64** terminal and run:
 
    ```bash
-   bash /c/chemin/vers/Projet-iphone-pc/scripts/build-engine.sh
+   bash /c/path/to/Projet-iphone-pc/scripts/build-engine.sh
    ```
 
-   La toute première exécution peut fermer le terminal (mise à jour de `msys2-runtime`) :
-   **relancer le script**. À la fin, `engine/uxplay.exe` existe.
+   The very first run may close the terminal (update of `msys2-runtime`): **run the script
+   again**. At the end, `engine/uxplay.exe` exists.
 
-### b) Lancer l'application
+### b) Run the application
 
 ```bash
 dotnet run --project src/AirMirror/AirMirror.csproj
 ```
 
-ou le binaire publié :
+or the published binary:
 
 ```bash
-# Exe autonome (aucun .NET à installer sur la machine cible)
+# Self-contained exe (nothing to install on the target machine)
 dotnet publish src/AirMirror/AirMirror.csproj -c Release -r win-x64 --self-contained true -o dist
 
-# Le moteur doit être livré à côté de l'exe : l'application le cherche dans dist\engine\.
+# The engine must ship next to the exe: the app looks for it in dist\engine\.
 mkdir -p dist/engine
 cp engine/uxplay.exe dist/engine/
 
-# Archive prête à déposer dans une Release GitHub (dist/ est ignoré par git)
+# Archive ready to upload to a GitHub Release (dist/ is git-ignored)
 powershell -NoProfile -Command "Compress-Archive -Path 'dist\*' -DestinationPath 'dist-AirMirror-win-x64.zip' -Force"
 ```
 
-Ne pas utiliser `-p:PublishSingleFile=true` : le WPF publié en fichier unique échoue au
-démarrage (`BadImageFormatException` sur `DirectWriteForwarder.dll`). Le dossier `dist\`
-(~140 Mo, 255 fichiers) se compresse à ~60 Mo.
+Do not use `-p:PublishSingleFile=true`: WPF published as a single file fails at startup
+(`BadImageFormatException` on `DirectWriteForwarder.dll`). The `dist\` folder (~140 MB,
+255 files) compresses to ~60 MB.
 
-Sur une autre machine, le moteur a toujours besoin de **GStreamer** (`C:\msys64\ucrt64\bin`,
-voir §3 a) : l'exe embarque .NET, pas GStreamer.
+On another machine the engine still needs **GStreamer** (`C:\msys64\ucrt64\bin`, see §3 a):
+the exe bundles .NET, not GStreamer.
 
-### c) Autoriser le pare-feu
+### c) Allow it through the firewall
 
-Dans l'application : bouton **« Autoriser le pare-feu Windows »** (demande UAC) —
-crée une règle entrante pour `uxplay.exe` sur **tous les profils** (`Any`). C'est
-volontaire : Windows classe très souvent un Wi-Fi domestique en « Public », et une règle
-limitée au profil Privé n'aurait alors aucun effet. Sans cette règle, l'iPhone ne verra
-pas le PC.
+In the app: **"Allow through Windows Firewall"** button (asks for UAC) — creates an inbound
+rule for `uxplay.exe` on **all profiles** (`Any`). That is deliberate: Windows very often
+classifies a home Wi-Fi as "Public", and a rule limited to the Private profile would then
+have no effect. Without that rule, the iPhone will not see the PC.
 
-### d) Première connexion, pas à pas
+### d) First connection, step by step
 
-1. **Un seul récepteur à la fois.** Fermez tout `uxplay.exe` resté ouvert (autre PC lancé
-   à la main, ancienne instance) : deux moteurs avec la même adresse MAC se disputent
-   l'annonce mDNS et peuvent bloquer la découverte.
-2. **Lancer l'application** et lire les premières lignes du journal :
+1. **One receiver at a time.** Close any leftover `uxplay.exe` (another PC started by hand,
+   an old instance): two engines with the same MAC address fight over the mDNS
+   announcement and can block discovery.
+2. **Start the app** and read the first lines of the log:
 
    ```
    Moteur démarré : …\engine\uxplay.exe (nom « Mon-PC », ports 47100-47102, 1920x1080 @ 60 i/s, décodeur d3d11h264dec)
    Contrôle réseau : TCP 47101 ✓ • mDNS (UDP 5353) ✓
    ```
 
-   La ligne `Moteur démarré` donne la **cadence réelle** demandée à l'iPhone : si elle
-   indique `30 i/s`, le profil actif est « Équilibré » (ou « Économique ») — choisir
-   « Fluide » pour du 60 i/s. La ligne `Contrôle réseau` est le point clé : avec
-   `mDNS (UDP 5353) ✗`, le PC n'est **pas** découvrable, même si tout le reste tourne.
-3. **Statut de l'application** : « Prêt — en attente de l'iPhone » (pastille allumée).
-4. **Même réseau** : iPhone et PC sur le même Wi-Fi, sans isolation des clients (option
-   « isolation AP » / « réseau invité » désactivée sur la box).
-5. **iPhone** : Centre de contrôle → **Recopie de l'écran** → le nom du PC (par défaut le
-   nom de la machine, modifiable dans l'application).
-6. **Ce qui doit apparaître quand ça marche** : `raop_rtp_mirror starting mirroring`
-   (l'iPhone diffuse), puis `Client connecté : fenêtre miroir détectée.` et
-   `Fenêtre miroir au format iPhone (…)` — la fenêtre 9:19,5 s'ouvre au centre de l'écran.
+   The `Moteur démarré` line gives the **actual frame rate** requested from the iPhone: if
+   it says `30 i/s`, the active profile is "Balanced" (or "Eco") — pick "Fluid" for 60 fps.
+   The `Contrôle réseau` line is the key point: with `mDNS (UDP 5353) ✗`, the PC is **not**
+   discoverable, even if everything else runs.
+3. **App status**: "Ready — waiting for the iPhone" (indicator lit).
+4. **Same network**: iPhone and PC on the same Wi-Fi, without client isolation (the box's
+   "AP isolation" / "guest network" option turned off).
+5. **iPhone**: Control Center → **Screen Mirroring** → the PC name (the machine name by
+   default, editable in the app).
+6. **What should appear when it works**: `raop_rtp_mirror starting mirroring` (the iPhone
+   is streaming), then `Client connecté : fenêtre miroir détectée.` and
+   `Fenêtre miroir au format iPhone (…)` — the 9:19.5 window opens in the middle of the
+   screen.
 
-#### Lire le journal
+#### Reading the log
 
-| Ligne du journal | Signification / action |
+The log lines come from the app and from the engine; the keywords are the same in every
+language.
+
+| Log line | Meaning / action |
 |---|---|
-| `mDNS indisponible (port 5353 déjà pris par …) : relance du moteur (1/2)` | l'application a détecté que le moteur n'avait pas obtenu le port mDNS et le relance (2 essais). Si les deux échouent, fermer le logiciel nommé dans la ligne (navigateur/éditeur avec mDNS, outil Apple) puis relancer la réception |
-| `Contrôle réseau : … mDNS (UDP 5353) ✗` | le moteur tourne sans mDNS : le PC est invisible pour l'iPhone. Vérifier avec `Get-NetUDPEndpoint -OwningProcess <pid uxplay>` que 5353 figure bien dans la liste |
-| `Contrôle réseau : TCP 47101 ✗` | le moteur n'écoute pas : port occupé ou moteur bloqué — redémarrer l'application |
-| `raop_rtp_mirror starting mirroring` | l'iPhone diffuse : tout est correct côté réception |
-| `raop_rtp_mirror tcp socket was closed by client` | l'iPhone a coupé (verrouillage, réseau perdu) — normal, une nouvelle connexion suffit |
-| `409 Conflict: Server is connected to another client` / `rejecting new connection request from …` | un autre appareil est déjà connecté : bouton « Déconnecter », puis réessayer |
-| `Client Authentication Failure (client proof not validated)` | association FairPlay refusée : redémarrer la réception et réessayer depuis l'iPhone |
-| `ignoring AirPlay video streaming request (use option -hls …)` | requête vidéo HLS (apps TV/vidéo), sans rapport avec la recopie d'écran |
-| `Le videosink … a échoué, nouvelle tentative avec autovideosink` | le sink/décodeur n'existe pas dans ce GStreamer ; les réglages DXVA reviennent au démarrage suivant |
-| `Le moteur s'est arrêté.` | moteur tué ou planté ; « Démarrer la réception » |
-| aucune ligne après `Initialized server socket(s)` | exactement le cas signalé par `Contrôle réseau … ✗` |
+| `mDNS indisponible (port 5353 déjà pris par …) : relance du moteur (1/2)` | the app saw the engine did not get the mDNS port and restarts it (2 attempts). If both fail, close the software named on the line (browser/editor with mDNS, Apple tools) and restart reception |
+| `Contrôle réseau : … mDNS (UDP 5353) ✗` | the engine runs without mDNS: the PC is invisible to the iPhone. Check with `netstat -ano \| findstr 5353` that 5353 is listed for the engine PID |
+| `Contrôle réseau : TCP 47101 ✗` | the engine is not listening: port taken or engine stuck — restart the app |
+| `raop_rtp_mirror starting mirroring` | the iPhone is streaming: everything is correct on the receiving side |
+| `raop_rtp_mirror tcp socket was closed by client` | the iPhone disconnected (lock, network loss) — normal, a new connection is enough |
+| `409 Conflict: Server is connected to another client` / `rejecting new connection request from …` | another device is already connected: "Disconnect" button, then retry |
+| `Client Authentication Failure (client proof not validated)` | FairPlay pairing refused: restart reception and retry from the iPhone |
+| `ignoring AirPlay video streaming request (use option -hls …)` | HLS video request (TV/video apps), unrelated to screen mirroring |
+| `Le videosink … a échoué, nouvelle tentative avec autovideosink` | the sink/decoder does not exist in this GStreamer; the DXVA settings come back on the next start |
+| `Le moteur s'est arrêté.` | engine killed or crashed; "Start reception" |
+| no line after `Initialized server socket(s)` | exactly the case flagged by `Contrôle réseau … ✗` |
+
+### e) On another PC: unsigned exe, SmartScreen, antivirus
+
+The exe is **not signed** (a code-signing certificate costs ~$300/year). There is nothing
+to disable on most PCs, but here is what may require an action:
+
+| Situation | What is displayed | What to do |
+|---|---|---|
+| Download through a browser (SmartScreen) | "Windows protected your PC" | *More info* → *Run anyway* |
+| File flagged as coming from the Internet | — | `Unblock-File .\AirMirror.exe` (PowerShell) or Properties → *Unblock* |
+| **Smart App Control** enabled (recent Windows 11) | "This app can't run" | there is no "run anyway" button: Smart App Control has to be turned off (Settings → Privacy & security → Windows Security → App & browser control). It is **permanent**: it cannot be re-enabled without reinstalling Windows. Current state: `reg query "HKLM\SYSTEM\CurrentControlSet\Control\CI\Policy" /v VerifiedAndReputablePolicyState` (0 = off, 1 = on) |
+| Firewall rule to create | UAC | elevation asked by the "Allow through Windows Firewall" button, or *Allow access* on the Windows prompt at first launch |
+| Defender / third-party antivirus | possible false positive (unsigned, 140 MB exe) | add an exclusion, or rebuild from source (§3 a + §3 b) |
+
+Nothing else is needed: no developer mode, no Windows feature to add (neither "File
+receiving" nor Miracast), and .NET does not have to be installed since the exe is
+self-contained. Only **GStreamer** (§3 a) is still required for the engine. On the
+development PC, Smart App Control is 0: no setting to touch.
 
 ---
 
-## 4. Fonctionnalités
+## 4. Features
 
-| Demande | Implémentation |
+| Request | Implementation |
 |---|---|
-| Réception AirPlay iPhone | moteur UxPlay (AirPlay 2 mirror) |
-| Vidéo temps réel 1080p | `-s 1920x1080 -fps 60`, décodage H.264 matériel forcé en DXVA (`-vd d3d11h264dec`) |
-| Son temps réel | `-as wasapisink` → haut-parleurs/casque par défaut |
-| Fluidité adaptée au Wi-Fi | profils qualité (automatique ou manuel) pilotant cadence + résolution, cf. §4.1 |
-| Mesure de latence | bouton « Mesurer » : RTT, gigue, perte et débit du lien, avec profil conseillé |
-| Faible latence | image cadencée par horodatage par défaut ; case « Latence minimale » = `-vsync no` |
-| Détection automatique | mDNS interne à UxPlay + ports fixes + règle de pare-feu |
-| Bouton déconnecter | coupe la session (redémarrage du moteur, l'iPhone repasse en « non connecté ») |
-| Plein écran | bouton dédié (Win32 `WS_POPUP` sur l'écran courant), **jamais par défaut** |
-| Volume | API Core Audio (`IAudioEndpointVolume`) sur le périphérique de sortie par défaut |
-| Fenêtre « comme le miroir iPhone » | fenêtre native dont la **zone cliente** (là où la vidéo s'affiche) fait exactement **9:19,5**, ~85 % de la hauteur d'écran, centrée, déplaçable ; le format est **réappliqué** si GStreamer redimensionne sa fenêtre (première image, rotation) |
-| Interface moderne | WPF, thème sombre, sans dépendance externe |
-| Pas de contrôle de l'iPhone | non supporté par le protocole, donc absent par construction |
+| AirPlay reception from an iPhone | UxPlay engine (AirPlay 2 mirror) |
+| Real-time 1080p video | `-s 1920x1080 -fps 60`, H.264 hardware decoding forced to DXVA (`-vd d3d11h264dec`) |
+| Real-time sound | `-as wasapisink` → default speakers/headset |
+| Wi-Fi-appropriate smoothness | quality profiles (automatic or manual) driving frame rate + resolution, see §4.1 |
+| Latency measurement | "Measure" button: RTT, jitter, loss and link rate, with a recommended profile |
+| Low latency | frame timed by timestamp by default; "Minimum latency" checkbox = `-vsync no` |
+| Automatic detection | UxPlay's built-in mDNS + fixed ports + firewall rule |
+| Disconnect button | ends the session (engine restart, the iPhone goes back to "not connected") |
+| Full screen | dedicated button (Win32 `WS_POPUP` on the current monitor), **never by default** |
+| Volume | Core Audio API (`IAudioEndpointVolume`) on the default output device |
+| Window "like the iPhone mirror" | native window whose **client area** (where the video shows) is exactly **9:19.5**, ~85 % of screen height, centered, movable; the shape is **reapplied** if GStreamer resizes its window (first frame, rotation) |
+| Modern UI | WPF, dark theme, no external dependency |
+| No control of the iPhone | not supported by the protocol, so absent by construction |
 
-### 4.1 Fluidité : cadence, résolution et mesure de latence
+### 4.1 Smoothness: frame rate, resolution and latency measurement
 
-AirPlay n'envoie que ce que le récepteur demande : `-fps` et `-s` fixent la cadence et
-la résolution maximales, donc le débit H.264. Trop haut pour le Wi-Fi → images
-sautées et saccades ; trop bas → image molle.
+AirPlay only sends what the receiver asks for: `-fps` and `-s` set the maximum frame rate
+and resolution, hence the H.264 bitrate. Too high for the Wi-Fi → dropped frames and
+stutter; too low → soft picture.
 
-Profils proposés (liste « QUALITÉ VIDÉO ») :
+Available profiles ("VIDEO QUALITY" list):
 
-| Profil | Réglage | Usage |
+| Profile | Setting | Use |
 |---|---|---|
-| Automatique | choisi par la mesure réseau | par défaut après sélection |
-| Fluide | 1920x1080 @ 60 i/s | Wi-Fi 5/6 proche de la box (mesuré ici : 865 Mbit/s, 1 ms) |
-| Réactif | 1280x720 @ 60 i/s | lien moyen, on garde le mouvement fluide |
-| Équilibré | 1920x1080 @ 30 i/s | lien moyen, on garde le détail fixe |
-| Économique | 1280x720 @ 30 i/s | Wi-Fi faible, pertes ou gigue élevée |
+| Automatic | chosen by the network measurement | default after selection |
+| Fluid | 1920x1080 @ 60 fps | Wi-Fi 5/6 close to the box (measured here: 865 Mbit/s, 1 ms) |
+| Responsive | 1280x720 @ 60 fps | average link, keeps motion smooth |
+| Balanced | 1920x1080 @ 30 fps | average link, keeps still detail |
+| Eco | 1280x720 @ 30 fps | weak Wi-Fi, losses or high jitter |
 
-La mesure (« Mesurer ») fait 8 pings vers l'iPhone quand une session est ouverte (adresse
-lue dans la table TCP du moteur), sinon vers la passerelle, et lit le débit négocié de
-l'interface Wi-Fi. Règle de choix automatique :
+The measurement ("Measure") sends 8 pings to the iPhone when a session is open (address
+read from the engine's TCP table), otherwise to the gateway, and reads the negotiated rate
+of the Wi-Fi interface. Automatic choice rule:
 
-* perte ≥ 3 %, gigue ≥ 30 ms, RTT ≥ 80 ms ou lien < 40 Mbit/s → **Économique** ;
-* perte > 0, gigue ≥ 18 ms, RTT ≥ 40 ms ou lien < 200 Mbit/s → **Réactif** ;
-* gigue ≥ 10 ms, RTT ≥ 20 ms ou lien < 450 Mbit/s → **Équilibré** ;
-* sinon → **Fluide**.
+* loss ≥ 3 %, jitter ≥ 30 ms, RTT ≥ 80 ms or link < 40 Mbit/s → **Eco**;
+* loss > 0, jitter ≥ 18 ms, RTT ≥ 40 ms or link < 200 Mbit/s → **Responsive**;
+* jitter ≥ 10 ms, RTT ≥ 20 ms or link < 450 Mbit/s → **Balanced**;
+* otherwise → **Fluid**.
 
-UxPlay ne change pas ces valeurs à chaud : un changement de profil relance le moteur. Si
-l'iPhone est en cours de recopie, le nouveau profil est annoncé puis appliqué à la
-connexion suivante (bouton « Déconnecter » puis « Recopie de l'écran »).
+UxPlay does not change these values at runtime: a profile change restarts the engine. If
+the iPhone is mirroring, the new profile is announced and applied on the next connection
+("Disconnect" button, then "Screen Mirroring").
 
-Décodage : `decodebin` (défaut d'UxPlay) retient `d3d12h264dec` (rang 258), que la doc
-d'UxPlay déconseille sur certaines cartes NVIDIA. L'application force `d3d11h264dec`
-(rang 257, DXVA) quand le plugin `libgstd3d11.dll` est présent, et retombe sur
-`decodebin` en cas d'échec.
+Decoding: `decodebin` (UxPlay's default) picks `d3d12h264dec` (rank 258), which UxPlay's
+docs advise against on some NVIDIA cards. The app forces `d3d11h264dec` (rank 257, DXVA)
+when the `libgstd3d11.dll` plugin is present, and falls back to `decodebin` on failure.
 
-## 5. Réglages avancés
+## 5. Advanced settings
 
-`%APPDATA%\AirMirror\settings.json` :
+`%APPDATA%\AirMirror\settings.json`:
 
 ```json
 {
@@ -256,95 +275,94 @@ d'UxPlay déconseille sur certaines cartes NVIDIA. L'application force `d3d11h26
 }
 ```
 
-* `Quality` : `"auto"` (mesure réseau), `"fluid"`, `"minimal"`, `"balanced"`, `"eco"`,
-  ou vide pour utiliser `Resolution`/`Fps` tels quels.
-* `AutoProfile` : dernier profil retenu par la mesure automatique.
-* `VideoDecoder` : vide = `d3d11h264dec` si disponible, sinon `decodebin` ; forcer
-  `"avdec_h264"` pour du décodage logiciel (utile seulement en cas de pilote cassé).
-* `LowLatency` : `true` = `-vsync no` (latence minimale, la gigue réseau n'est plus
-  lissée) ; `false` = image cadencée par horodatage, plus fluide.
+* `Quality`: `"auto"` (network measurement), `"fluid"`, `"minimal"`, `"balanced"`,
+  `"eco"`, or empty to use `Resolution`/`Fps` as-is.
+* `AutoProfile`: last profile chosen by the automatic measurement.
+* `VideoDecoder`: empty = `d3d11h264dec` if available, otherwise `decodebin`; force
+  `"avdec_h264"` for software decoding (only useful with a broken driver).
+* `LowLatency`: `true` = `-vsync no` (minimum latency, network jitter is no longer
+  smoothed); `false` = frame timed by timestamp, smoother.
+* `EnginePath`: explicit path to `uxplay.exe` (otherwise automatic search: `engine\`,
+  `C:\msys64\ucrt64\bin`, `PATH`).
+* `AudioSink`: to send sound to a device **other** than the default one, use
+  `"wasapisink device=\"{guid}\""` (GUID given by `gst-device-monitor-1.0 Audio`).
+* `VideoSink`: `d3d11videosink force-aspect-ratio=true` (recommended: picture never
+  distorted); the app falls back to `autovideosink` if the sink or the option is missing.
+* `Port`: 3 consecutive TCP ports + 3 UDP ports, useful when a firewall is involved.
 
-* `EnginePath` : chemin explicite vers `uxplay.exe` (sinon recherche automatique :
-  `engine\`, `C:\msys64\ucrt64\bin`, `PATH`).
-* `AudioSink` : pour envoyer le son vers un **autre** périphérique que celui par défaut,
-  utiliser `"wasapisink device=\"{guid}\""` (GUID donné par `gst-device-monitor-1.0 Audio`).
-* `VideoSink` : `d3d11videosink force-aspect-ratio=true` (recommandé : image jamais
-  déformée) ; l'application retombe automatiquement sur `autovideosink` si le sink ou
-  l'option n'existe pas.
-* `Port` : 3 ports TCP + 3 ports UDP consécutifs, utiles si un pare-feu est actif.
+## 6. Troubleshooting
 
-## 6. Dépannage
-
-| Symptôme | Cause / solution |
+| Symptom | Cause / solution |
 |---|---|
-| Le PC n'apparaît pas sur l'iPhone | pare-feu (bouton dédié), profil réseau Public, Wi-Fi différent, ou isolation des clients AP activée sur la box |
-| Le PC apparaît puis disparaît | mDNS UDP 5353 bloqué, ou Bonjour/mDNS conflictuel : tester `uxplay -d` en console |
-| Image figée, son OK | flux TCP vidéo interrompu (Wi-Fi instable) ; le moteur réinitialise après 5 timeouts NTP |
-| Pas de son | `wasapisink` absent → mettre `"AudioSink": "directsoundsink"` |
-| Écran noir sur du contenu Apple TV/Netflix | DRM, non supporté |
-| Fenêtre trop grande / plein écran non voulu | décocher « Plein écran » si activé, ou `FitIPhoneWindow: true` |
-| Saccadé | lancer « Mesurer » puis choisir le profil conseillé (ex. « Réactif » 720p 60) |
-| Image fluide mais en retard (~0,2 s) | cocher « Latence minimale » (`-vsync no`) |
+| The PC does not appear on the iPhone | firewall (dedicated button), Public network profile, different Wi-Fi, or client isolation enabled on the box |
+| The PC appears then disappears | mDNS UDP 5353 blocked, or conflicting Bonjour/mDNS: try `uxplay -d` in a console |
+| Frozen picture, sound OK | video TCP stream interrupted (unstable Wi-Fi); the engine resets after 5 NTP timeouts |
+| No sound | `wasapisink` missing → set `"AudioSink": "directsoundsink"` |
+| Black screen on Apple TV/Netflix content | DRM, not supported |
+| Window too large / unwanted full screen | untick "Full screen" if enabled, or `FitIPhoneWindow: true` |
+| Stuttering | run "Measure" then pick the recommended profile (e.g. "Responsive" 720p60) |
+| Smooth but lagging (~0.2 s) | tick "Minimum latency" (`-vsync no`) |
 
-## 7. Vérifications effectuées
+## 7. Checks performed
 
-* `dotnet build` : **0 avertissement, 0 erreur**.
-* `AirMirror.exe --selftest` : **7/7 OK** — paramètres persistés, arguments du moteur,
-  `uxplay.exe` localisé (`engine\uxplay.exe`), DLL GStreamer localisées
-  (`C:\msys64\ucrt64\bin`), périphérique audio par défaut, lecture/écriture du volume
-  (67 % lu puis réécrit), énumération des fenêtres Win32.
-* **Moteur compilé** depuis les sources UxPlay 1.74 (`scripts/build-engine.sh`, sortie
-  `UxPlay version 1.74`), puis lancé seul : il annonce ses services en **mDNS**
-  (socket UDP 5353 détenu par `uxplay.exe`) et écoute le port de contrôle AirPlay
-  **TCP 47101** — c'est exactement ce qui rend le PC visible dans « Recopie de l'écran ».
-* **Intégration** : au démarrage, l'application lance bien `uxplay.exe` automatiquement
-  (vérifié : processus enfant + port 47101 en écoute), et capture son journal.
-* `AirMirror.exe --selftest` : **10/10 OK**, dont « Mesure de latence réseau » —
-  `192.168.1.254 : moy 1 ms, gigue 0,3 ms, perte 0 %, lien 865 Mbit/s → 1920x1080 @ 60 i/s`.
-* **Latence du pipeline vidéo** mesurée avec le traceur `latency` de GStreamer sur la
-  chaîne exacte d'UxPlay (`h264parse ! décodeur ! videoconvert ! videoscale !
-  d3d11videosink`, 1080p, 120 images) :
+* `dotnet build`: **0 warnings, 0 errors**.
+* `AirMirror.exe --selftest`: **12/12 OK** — persisted settings, engine arguments,
+  `uxplay.exe` located (`engine\uxplay.exe`), GStreamer DLLs located
+  (`C:\msys64\ucrt64\bin`), default audio device, volume read/write (67 % read then written
+  back), Win32 window enumeration, network latency measurement, engine port check, and
+  per-process port check (the local listener is seen for the right PID, not for another).
+* **Engine built** from UxPlay 1.74 sources (`scripts/build-engine.sh`, output
+  `UxPlay version 1.74`), then started alone: it announces its services over **mDNS** (UDP
+  socket 5353 owned by `uxplay.exe`) and listens on AirPlay control port **TCP 47101** —
+  exactly what makes the PC visible in "Screen Mirroring".
+* **Integration**: on startup the app does launch `uxplay.exe` automatically (verified:
+  child process + port 47101 listening) and captures its log.
+* **Network measurement**: `192.168.1.254: avg 1 ms, jitter 0.3 ms, loss 0 %, link
+  865 Mbit/s → 1920x1080 @ 60 fps`.
+* **Video pipeline latency** measured with the GStreamer `latency` tracer on UxPlay's exact
+  chain (`h264parse ! decoder ! videoconvert ! videoscale ! d3d11videosink`, 1080p,
+  120 frames):
 
-  | Chaîne | Moyenne | p95 | Max |
+  | Chain | Average | p95 | Max |
   |---|---|---|---|
-  | `d3d11h264dec` (DXVA) | **2,2 ms** | 4,0 ms | 30 ms (1re image) |
-  | `avdec_h264` (logiciel) | 86,6 ms | 224 ms | 238 ms |
-  | `d3d11h264dec` + `queue` (comme UxPlay) | 11,1 ms | 47,6 ms | 56,6 ms |
+  | `d3d11h264dec` (DXVA) | **2.2 ms** | 4.0 ms | 30 ms (first frame) |
+  | `avdec_h264` (software) | 86.6 ms | 224 ms | 238 ms |
+  | `d3d11h264dec` + `queue` (as in UxPlay) | 11.1 ms | 47.6 ms | 56.6 ms |
 
-  Le `queue` d'UxPlay n'ajoute de l'attente que si le rendu n'absorbe pas les images :
-  c'est le signe d'un décodeur trop lent (d'où le décodage matériel forcé). En 720p le
-  rendu DXVA descend à 1,2 ms en moyenne.
-* **Banc d'essai sans iPhone** (`build/livetest/`, jetable, refait à la demande) : la
-  chaîne GStreamer exacte d'UxPlay est rejouée avec un flux H.264 de la taille d'un écran
-  d'iPhone (`videotestsrc` 1170x2532@60 → `mfh264enc` → `h264parse` → `d3d11h264dec` →
-  `videoconvert` → `videoscale` → `d3d11videosink force-aspect-ratio=true sync=true`) :
-  **786 images en 14 s (~60 i/s), aucune image perdue, aucune erreur de négociation**.
-* **Cadre de la fenêtre mesuré** sur la vraie fenêtre du `d3d11videosink` : le cadre
-  Windows fait **39 px** en haut et 8 px de chaque côté à 100 % — et non 31 px comme
-  supposé. Corrigé : le cadre est désormais **mesuré sur la fenêtre elle-même**
-  (`GetWindowRect` − `GetClientRect`) au lieu d'être codé en dur, et le calcul porte sur
-  la zone cliente. Vérifié par `SetWindowPos` sur cette fenêtre pendant le flux :
-  `client=546x1183`, rapport **0,4615 = 9/19,5**, toujours stable 4 s plus tard (le sink ne
-  reprend pas la main sur la taille).
-* **Son** : la chaîne audio d'UxPlay (`audioconvert ! audioresample quality=10 ! level !
-  wasapisink sync=true`) démarre et se termine sans erreur sur le périphérique par défaut
-  (`wasapisink`, `faad`, `avdec_aac` tous présents). Le périphérique de sortie est suivi
-  par identifiant : brancher un casque en cours de session redirige bien le volume.
-* **Repli moteur corrigé** : `autovideosink` + `decodebin` ne sont plus conservés pour
-  toute la session après un incident au démarrage ; les réglages prévus (DXVA) reviennent
-  au démarrage suivant.
-* **Diagnostic du démarrage** : 2,5 s après le lancement du moteur, l'application vérifie
-  par PID que celui-ci détient bien ses sockets (TCP 47100-47102 et **UDP 5353 / mDNS**)
-  et écrit `Contrôle réseau : … ✓/✗` dans le journal. Motif : il a été observé sur cette
-  machine un moteur vivant et à l'écoute sans socket mDNS — invisible pour l'iPhone, et
-  aucun message d'erreur. La distinction par processus est vérifiée par le selftest
-  (`Contrôle des ports par processus`).
-* **Règle de pare-feu** : l'application crée désormais une règle pour **tous les profils**
-  (`Any`). Le Wi-Fi de test est classé « Public » par Windows : une règle limitée au profil
-  Privé n'aurait rien autorisé.
-* **Non vérifié** (aucun iPhone disponible sur la machine de build) : la connexion réelle
-  d'un iPhone, la latence de bout en bout, l'effet visuel des profils, et le rendu du
-  cadre sur un écran à mise à l'échelle > 100 % (le cadre y est mesuré, donc suivi, mais
-  pas testé).
+  UxPlay's `queue` only adds waiting when rendering cannot keep up: that is the sign of a
+  decoder that is too slow (hence the forced hardware decoding). At 720p DXVA rendering
+  drops to 1.2 ms on average.
+* **Bench without an iPhone** (`build/livetest/`, disposable, rebuilt on demand): UxPlay's
+  exact GStreamer chain replayed with an H.264 stream the size of an iPhone screen
+  (`videotestsrc` 1170x2532@60 → `mfh264enc` → `h264parse` → `d3d11h264dec` →
+  `videoconvert` → `videoscale` → `d3d11videosink force-aspect-ratio=true sync=true`):
+  **786 frames in 14 s (~60 fps), no frame lost, no negotiation error**.
+* **Window frame measured** on the real `d3d11videosink` window: the Windows frame is
+  **39 px** at the top and 8 px on each side at 100 % — not 31 px as assumed. Fixed: the
+  frame is now **measured on the window itself** (`GetWindowRect` − `GetClientRect`)
+  instead of being hard-coded, and the computation uses the client area. Verified with
+  `SetWindowPos` on that window during a stream: `client=546x1183`, ratio
+  **0.4615 = 9/19.5**, still stable 4 s later (the sink does not take the size back).
+* **Sound**: UxPlay's audio chain (`audioconvert ! audioresample quality=10 ! level !
+  wasapisink sync=true`) starts and ends without error on the default device
+  (`wasapisink`, `faad`, `avdec_aac` all present). The output device is tracked by
+  identifier: plugging a headset mid-session does redirect the volume.
+* **Engine fallback fixed**: `autovideosink` + `decodebin` are no longer kept for the whole
+  session after a startup incident; the intended DXVA settings come back on the next start.
+* **Startup diagnostics**: 2.5 s after starting the engine, the app checks by PID that it
+  really owns its sockets (TCP 47100-47102 and **UDP 5353 / mDNS**) and writes
+  `Contrôle réseau : … ✓/✗` in the log. Reason: an engine was observed on this machine
+  alive and listening without an mDNS socket — invisible to the iPhone, with no error
+  message. The per-process distinction is covered by the self-test.
+* **Firewall rule**: the app now creates a rule for **all profiles** (`Any`). The test
+  Wi-Fi is classified "Public" by Windows: a rule limited to the Private profile would have
+  allowed nothing.
+* **Published build**: `dotnet publish -c Release -r win-x64 --self-contained true` starts
+  from `dist\`, picks up `dist\engine\uxplay.exe`, and its log shows
+  `Contrôle réseau : TCP 47101 ✓ • mDNS (UDP 5353) ✓`. (Single-file publish is not
+  usable, see §3 b.)
+* **Not verified** (no iPhone available on the build machine): the real iPhone connection,
+  end-to-end latency, the visual effect of the profiles, and how the frame behaves on a
+  display with scaling > 100 % (it is measured there, so tracked, but not tested).
 
-Voir §2 pour les limites de licence avant toute diffusion.
+See §2 for the licensing limits before distributing anything.
