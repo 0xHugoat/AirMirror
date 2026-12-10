@@ -87,57 +87,80 @@ show up black, as on any uncertified receiver.
 
 ### Requirements
 
-* Windows 10/11 64-bit, .NET SDK 8+ (tested with .NET 11).
+* Windows 10/11 64-bit.
 * iPhone and PC on **the same Wi-Fi network** (the Windows network profile should be
   "Private").
+* Nothing else: the package brings the .NET runtime, the AirPlay engine, GStreamer and the
+  plugins it needs. No MSYS2, no .NET install, no developer mode.
 
-### a) Build the AirPlay engine (once, ~5-10 min)
+### a) Install the release (recommended)
+
+Download `AirMirror-Setup.msi` from the Releases page and **double-click it**:
+
+1. *Next* → accept the license → *Install* → *Finish*.
+2. Nothing is asked: the MSI installs **per user** (no administrator prompt, no UAC) into
+   `%LOCALAPPDATA%\AirMirror`.
+3. It creates a **Start menu** shortcut and a **desktop** shortcut, both named *AirMirror*.
+4. On the first launch, click **"Allow through Windows Firewall"** once (see §3 d). This is
+   the only action left, and it does ask for UAC, because firewall rules are machine-wide.
+
+To remove it: *Settings → Apps → Installed apps → AirMirror → Uninstall* (or
+`msiexec /x AirMirror-Setup.msi`). The shortcuts and the program folder go away; the settings
+in `%APPDATA%\AirMirror` are kept on purpose so a reinstall finds your quality profile again.
+
+### b) Build the AirPlay engine (only when building from source)
+
+Requires the .NET SDK 8+ (tested with .NET 11) for the app itself.
 
 1. Install MSYS2: `winget install MSYS2.MSYS2` (default path `C:\msys64`).
-2. Open an **MSYS2 UCRT64** terminal and run:
+2. Open an **MSYS2 UCRT64** terminal and run, from the repository root:
 
    ```bash
-   bash /c/path/to/Projet-iphone-pc/scripts/build-engine.sh
+   bash scripts/build-engine.sh
+   bash scripts/bundle-engine.sh
    ```
 
    The very first run may close the terminal (update of `msys2-runtime`): **run the script
-   again**. At the end, `engine/uxplay.exe` exists.
+   again**. At the end, `engine\` holds `uxplay.exe`, the 143 DLLs and the 43 GStreamer
+   plugins the app needs — that folder is what makes the install self-sufficient, so it is
+   git-ignored (188 MB) and only ships in the Release assets.
 
-### b) Run the application
+### c) Run or package the application
 
 ```bash
 dotnet run --project src/AirMirror/AirMirror.csproj
 ```
 
-or the published binary:
+or the published build:
 
 ```bash
 # Self-contained exe (nothing to install on the target machine)
 dotnet publish src/AirMirror/AirMirror.csproj -c Release -r win-x64 --self-contained true -o dist
 
-# The engine must ship next to the exe: the app looks for it in dist\engine\.
-mkdir -p dist/engine
-cp engine/uxplay.exe dist/engine/
+# The engine folder must ship next to the exe: the app looks for it in dist\engine\.
+cp -r engine dist/engine
 
-# Archive ready to upload to a GitHub Release (dist/ is git-ignored)
+# Optional portable archive, if a no-installer download is wanted (dist/ is git-ignored)
 powershell -NoProfile -Command "Compress-Archive -Path 'dist\*' -DestinationPath 'dist-AirMirror-win-x64.zip' -Force"
+
+# Installer for a GitHub Release (WiX v5 as a dotnet tool, no admin)
+dotnet tool install --global wix --version 5.*
+wix extension add WixToolset.UI.wixext/5.0.2
+wix build installer/AirMirror.wxs -o dist-AirMirror-Setup.msi -arch x64 -ext WixToolset.UI.wixext
 ```
 
 Do not use `-p:PublishSingleFile=true`: WPF published as a single file fails at startup
-(`BadImageFormatException` on `DirectWriteForwarder.dll`). The `dist\` folder (~140 MB,
-255 files) compresses to ~60 MB.
+(`BadImageFormatException` on `DirectWriteForwarder.dll`). Current sizes: `dist\` ~326 MB
+(453 files, ~325 MB once installed), MSI ~114 MB.
 
-On another machine the engine still needs **GStreamer** (`C:\msys64\ucrt64\bin`, see §3 a):
-the exe bundles .NET, not GStreamer.
-
-### c) Allow it through the firewall
+### d) Allow it through the firewall
 
 In the app: **"Allow through Windows Firewall"** button (asks for UAC) — creates an inbound
 rule for `uxplay.exe` on **all profiles** (`Any`). That is deliberate: Windows very often
 classifies a home Wi-Fi as "Public", and a rule limited to the Private profile would then
 have no effect. Without that rule, the iPhone will not see the PC.
 
-### d) First connection, step by step
+### e) First connection, step by step
 
 1. **One receiver at a time.** Close any leftover `uxplay.exe` (another PC started by hand,
    an old instance): two engines with the same MAC address fight over the mDNS
@@ -180,7 +203,7 @@ The log mixes lines from the app (English) and from the UxPlay engine (its own w
 | `The engine stopped.` | engine killed or crashed; "Start receiving" |
 | no line after `Initialized server socket(s)` | exactly the case flagged by `Network check … ✗` |
 
-### e) On another PC: unsigned exe, SmartScreen, antivirus
+### f) On another PC: unsigned exe, SmartScreen, antivirus
 
 The exe is **not signed** (a code-signing certificate costs ~$300/year). There is nothing
 to disable on most PCs, but here is what may require an action:
@@ -191,12 +214,11 @@ to disable on most PCs, but here is what may require an action:
 | File flagged as coming from the Internet | — | `Unblock-File .\AirMirror.exe` (PowerShell) or Properties → *Unblock* |
 | **Smart App Control** enabled (recent Windows 11) | "This app can't run" | there is no "run anyway" button: Smart App Control has to be turned off (Settings → Privacy & security → Windows Security → App & browser control). It is **permanent**: it cannot be re-enabled without reinstalling Windows. Current state: `reg query "HKLM\SYSTEM\CurrentControlSet\Control\CI\Policy" /v VerifiedAndReputablePolicyState` (0 = off, 1 = on) |
 | Firewall rule to create | UAC | elevation asked by the "Allow through Windows Firewall" button, or *Allow access* on the Windows prompt at first launch |
-| Defender / third-party antivirus | possible false positive (unsigned, 140 MB exe) | add an exclusion, or rebuild from source (§3 a + §3 b) |
+| Defender / third-party antivirus | possible false positive (unsigned, 326 MB install) | add an exclusion, or rebuild from source (§3 b + §3 c) |
 
 Nothing else is needed: no developer mode, no Windows feature to add (neither "File
-receiving" nor Miracast), and .NET does not have to be installed since the exe is
-self-contained. Only **GStreamer** (§3 a) is still required for the engine. On the
-development PC, Smart App Control is 0: no setting to touch.
+receiving" nor Miracast), and neither .NET nor GStreamer has to be installed — everything
+ships with the package. On the development PC, Smart App Control is 0: no setting to touch.
 
 ---
 
@@ -306,9 +328,10 @@ when the `libgstd3d11.dll` plugin is present, and falls back to `decodebin` on f
 * `dotnet build`: **0 warnings, 0 errors**.
 * `AirMirror.exe --selftest`: **12/12 OK** (English report, exit code = number of failures)
   — persisted settings, engine arguments,
-  `uxplay.exe` located (`engine\uxplay.exe`), GStreamer DLLs located
-  (`C:\msys64\ucrt64\bin`), default audio device, volume read/write (67 % read then written
-  back), Win32 window enumeration, network latency measurement, engine port check, and
+  `uxplay.exe` located (`engine\uxplay.exe`), GStreamer DLLs located (next to the engine,
+  or `C:\msys64\ucrt64\bin` as a fallback), default audio device, volume read/write (67 %
+  read then written back), Win32 window enumeration, network latency measurement, engine
+  port check, and
   per-process port check (the local listener is seen for the right PID, not for another).
 * **Engine built** from UxPlay 1.74 sources (`scripts/build-engine.sh`, output
   `UxPlay version 1.74`), then started alone: it announces its services over **mDNS** (UDP
@@ -358,8 +381,15 @@ when the `libgstd3d11.dll` plugin is present, and falls back to `decodebin` on f
   allowed nothing.
 * **Published build**: `dotnet publish -c Release -r win-x64 --self-contained true` starts
   from `dist\`, picks up `dist\engine\uxplay.exe`, and its log shows
-  `Contrôle réseau : TCP 47101 ✓ • mDNS (UDP 5353) ✓`. (Single-file publish is not
-  usable, see §3 b.)
+  `Network check: TCP 47101 ✓ • mDNS (UDP 5353) ✓`. (Single-file publish is not usable,
+  see §3 c.)
+* **Self-sufficient engine**: with the GStreamer runtime bundled (§3 b), a run from a folder
+  copied elsewhere loads **187 modules from that folder and 0 from `C:\msys64`** (44
+  plugins), and the ports listen normally: the target PC needs no MSYS2 at all.
+* **Installer**: `AirMirror-Setup.msi` (WiX, per user, 120 MB) installed silently
+  (`msiexec /i … /qn`, exit 0) into `%LOCALAPPDATA%\AirMirror`, created both shortcuts, and
+  the installed app started with the same self-sufficient engine. Uninstall
+  (`msiexec /x … /qn`, exit 0) removed the folder, both shortcuts and the registry keys.
 * **Real iPhone connection**: an iPhone (iPhone17,3, `AirPlay/1005.13.1`) discovered the PC
   and mirrored to it — `connection request from … (iPhone17,3) with deviceID = …`, then
   `raop_rtp_mirror starting mirroring`, `codec is h264: geometry is (w,h)=(498,1080)` and

@@ -113,6 +113,14 @@ public sealed class AirPlayEngine : IDisposable
         var gstBin = EngineLocator.GStreamerBinDirectory(path);
         psi.Environment["PATH"] = gstBin + ";" + (Environment.GetEnvironmentVariable("PATH") ?? "");
 
+        // Plugins shipped next to the engine: GStreamer is pointed at that folder
+        // only, so a local MSYS2 install can neither help nor get in the way.
+        if (EngineLocator.GStreamerPluginDirectory(path) is { } gstPlugins)
+        {
+            psi.Environment["GST_PLUGIN_SYSTEM_PATH_1_0"] = gstPlugins;
+            psi.Environment["GST_PLUGIN_PATH_1_0"] = gstPlugins;
+        }
+
         // Explicit hardware decoding (d3d11) unless asked otherwise: it is what
         // guarantees a smooth picture at 1080p60.
         var decoder = string.IsNullOrWhiteSpace(_settings.VideoDecoder)

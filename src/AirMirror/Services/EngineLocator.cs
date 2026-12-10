@@ -72,6 +72,16 @@ public static class EngineLocator
     }
 
     /// <summary>
+    /// Bundled GStreamer plugins living next to the engine (engine\gstreamer-1.0),
+    /// so a clean PC needs no MSYS2 installation at all.
+    /// </summary>
+    public static string? GStreamerPluginDirectory(string enginePath)
+    {
+        var dir = Path.Combine(Path.GetDirectoryName(enginePath) ?? "", "gstreamer-1.0");
+        return Directory.Exists(dir) ? dir : null;
+    }
+
+    /// <summary>
     /// H.264 decoder to request from the engine. UxPlay uses <c>decodebin</c> by
     /// default, which picks <c>d3d12h264dec</c> (rank 258) — advised against by
     /// UxPlay's documentation on some NVIDIA cards. The stable DXVA path

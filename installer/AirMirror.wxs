@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  AirMirror installer: per-user MSI (no admin prompt), installs into
+  %LOCALAPPDATA%\AirMirror, adds a Start menu and a desktop shortcut.
+  Built with: wix build installer\AirMirror.wxs -o build\AirMirror-Setup.msi
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+
+  <Package Name="AirMirror"
+           Manufacturer="AirMirror"
+           Version="1.1.0"
+           UpgradeCode="8f2c1d64-3a7e-4b52-9c1f-6a0d5e71b344"
+           Scope="perUser"
+           Compressed="yes">
+
+    <SummaryInformation Description="AirPlay receiver for Windows (UxPlay engine)" />
+
+    <MajorUpgrade DowngradeErrorMessage="A newer version of AirMirror is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <ui:WixUI Id="WixUI_Minimal" />
+    <WixVariable Id="WixUILicenseRtf" Value="installer\license.rtf" />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="INSTALLFOLDER" Name="AirMirror" />
+    </StandardDirectory>
+
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="ProgramMenuDir" Name="AirMirror" />
+    </StandardDirectory>
+
+    <!-- The published application, its .NET runtime and the bundled engine. -->
+    <ComponentGroup Id="AppFiles" Directory="INSTALLFOLDER">
+      <Files Include="..\dist\**" />
+    </ComponentGroup>
+
+    <ComponentGroup Id="Shortcuts">
+      <Component Id="StartMenuShortcut" Directory="ProgramMenuDir" Guid="*">
+        <Shortcut Id="StartMenuLink"
+                  Name="AirMirror"
+                  Description="iPhone screen mirroring receiver"
+                  Target="[INSTALLFOLDER]AirMirror.exe"
+                  WorkingDirectory="INSTALLFOLDER" />
+        <RemoveFolder Id="RemoveProgramMenuDir" On="uninstall" />
+        <RegistryValue Root="HKCU" Key="Software\AirMirror" Name="StartMenu" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+
+      <Component Id="DesktopShortcut" Directory="DesktopFolder" Guid="*">
+        <Shortcut Id="DesktopLink"
+                  Name="AirMirror"
+                  Description="iPhone screen mirroring receiver"
+                  Target="[INSTALLFOLDER]AirMirror.exe"
+                  WorkingDirectory="INSTALLFOLDER" />
+        <RegistryValue Root="HKCU" Key="Software\AirMirror" Name="Desktop" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <Feature Id="Main" Title="AirMirror" Level="1">
+      <ComponentGroupRef Id="AppFiles" />
+      <ComponentGroupRef Id="Shortcuts" />
+    </Feature>
+
+  </Package>
+</Wix>

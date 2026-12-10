@@ -4,4 +4,7 @@ dist/
 dist-*.zip
 build/
 engine/*.exe
+engine/*.dll
+engine/gstreamer-1.0/
+dist-*.msi
 *.user
