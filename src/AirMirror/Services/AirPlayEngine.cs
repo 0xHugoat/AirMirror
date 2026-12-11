@@ -28,6 +28,7 @@ public sealed class AirPlayEngine : IDisposable
     private int _mdnsRetries;
     private string? _preferredSink;
     private string? _preferredDecoder;
+    private readonly EngineLog.StreamStatsParser _stats = new();
     private DateTime _startedAt;
 
     public AirPlayEngine(AppSettings settings)
@@ -38,9 +39,14 @@ public sealed class AirPlayEngine : IDisposable
     public event Action<string>? LogReceived;
     public event Action? Changed;
 
+    /// <summary>Source video size announced by the client (width, height).</summary>
+    public event Action<int, int>? SourceGeometry;
+
     public EngineState State { get; private set; } = EngineState.Stopped;
     public int? ProcessId => _process is { HasExited: false } p ? p.Id : null;
     public string? EnginePath { get; private set; }
+
+    
     public string ServerName => string.IsNullOrWhiteSpace(_settings.DeviceName)
         ? Environment.MachineName
         : _settings.DeviceName.Trim();
@@ -307,7 +313,26 @@ public sealed class AirPlayEngine : IDisposable
             return;
         }
 
-        LogReceived?.Invoke(line.TrimEnd());
+        var text = line.TrimEnd();
+
+        // The device's statistics plist is ~40 XML lines per second: eaten here, replaced
+        // by one summary line, so the log stays readable and the UI stays cheap.
+        if (_stats.Feed(text, out var summary))
+        {
+            if (summary is not null)
+            {
+                LogReceived?.Invoke(summary);
+            }
+
+            return;
+        }
+
+        if (EngineLog.TryParseGeometry(text, out var width, out var height))
+        {
+            SourceGeometry?.Invoke(width, height);
+        }
+
+        LogReceived?.Invoke(text);
     }
 
     public void Dispose() => Stop();

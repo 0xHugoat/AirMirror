@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Text;
+using System.Threading;
 using System.Windows;
 using System.Windows.Threading;
 
@@ -8,6 +9,13 @@ namespace AirMirror;
 
 public partial class App : Application
 {
+    /// <summary>
+    /// Single instance: two copies would start two engines, the second one could not bind
+    /// the ports, and both windows would claim to be ready while nothing is discoverable.
+    /// The handle is kept alive for the lifetime of the process.
+    /// </summary>
+    private Mutex? _instance;
+
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
@@ -27,7 +35,22 @@ public partial class App : Application
             return;
         }
 
+        _instance = new Mutex(true, @"Local\AirMirror.SingleInstance", out var created);
+        if (!created)
+        {
+            MessageBox.Show("AirMirror is already running. Use the window that is already open.",
+                "AirMirror", MessageBoxButton.OK, MessageBoxImage.Information);
+            Shutdown(1);
+            return;
+        }
+
         new MainWindow().Show();
+    }
+
+    protected override void OnExit(ExitEventArgs e)
+    {
+        _instance?.Dispose();
+        base.OnExit(e);
     }
 
     private static void WriteCrashLog(Exception? ex)

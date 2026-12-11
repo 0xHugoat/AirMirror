@@ -35,8 +35,11 @@ public static class MirrorWindow
     private const int SwRestore = 9;
     private const int SwShownormal = 1;
 
-    /// <summary>Target screen ratio for an "iPhone" window (h / w).</summary>
-    private const double PhoneRatio = 19.5 / 9.0;
+    /// <summary>
+    /// Default shape when the client has not told us its geometry yet: an iPhone in
+    /// portrait (9:19.5), expressed as width / height.
+    /// </summary>
+    public const double DefaultAspect = 9.0 / 19.5;
 
     // Margins observed on a standard Windows 11 window at 100 %: 39 px of top
     // border, 8 px of frame on each side. They are only a fallback when the
@@ -200,10 +203,12 @@ public static class MirrorWindow
     }
 
     /// <summary>
-    /// Gives the mirror window an iPhone shape (9:19.5), centered, taking ~85 %
-    /// of the screen height. Windowed, so movable and resizable.
+    /// Gives the mirror window the shape of the client's video (aspect = width / height),
+    /// centered and taking ~85 % of the screen height.
+    /// An iPhone in portrait is 9:19.5, an iPad 3:4 in portrait or 4:3 in landscape:
+    /// forcing one ratio would leave black bars on the other device.
     /// </summary>
-    public static bool ApplyPortrait(IntPtr hWnd)
+    public static bool ApplyAspect(IntPtr hWnd, double aspect)
     {
         if (hWnd == IntPtr.Zero || IsIconic(hWnd) || !IsWindow(hWnd))
         {
@@ -216,7 +221,7 @@ public static class MirrorWindow
             ShowWindow(hWnd, SwRestore);
         }
 
-        var (width, height) = PortraitSize(hWnd);
+        var (width, height) = AspectSize(hWnd, aspect);
         var work = WorkArea(hWnd);
         var x = work.Left + ((work.Right - work.Left) - width) / 2;
         var y = work.Top + Math.Max(0, ((work.Bottom - work.Top) - height) / 2);
@@ -225,32 +230,42 @@ public static class MirrorWindow
     }
 
     /// <summary>
-    /// Target "iPhone shaped" size for the current screen. The computation uses
-    /// the *client* area (where the video shows): that is what must have the
-    /// 9:19.5 ratio, otherwise the picture gets black bars.
+    /// Target size for a given video aspect. The computation uses the *client* area
+    /// (where the video shows): that is what must match the device, otherwise the
+    /// picture gets black bars.
     /// </summary>
-    private static (int Width, int Height) PortraitSize(IntPtr hWnd)
+    private static (int Width, int Height) AspectSize(IntPtr hWnd, double aspect)
     {
         var work = WorkArea(hWnd);
-        var workHeight = work.Bottom - work.Top;
-        var workWidth = work.Right - work.Left;
+        var workWidth = Math.Max(320, work.Right - work.Left);
+        var workHeight = Math.Max(240, work.Bottom - work.Top);
         var (frameWidth, nonClientHeight) = NonClient(hWnd);
 
-        var height = (int)(workHeight * 0.85);
-        var clientHeight = Math.Max(240, height - nonClientHeight);
-        var clientWidth = (int)(clientHeight / PhoneRatio);
-        var width = clientWidth + frameWidth;
+        // Sanity bounds: a corrupted geometry line must not produce a 4000 px window.
+        aspect = Math.Clamp(aspect, 0.33, 3.0);
 
-        var maxWidth = (int)(workWidth * 0.9);
-        if (width > maxWidth)
+        var clientHeight = workHeight * 0.85 - nonClientHeight;
+        var clientWidth = clientHeight * aspect;
+
+        var maxClientWidth = workWidth * 0.9 - frameWidth;
+        if (clientWidth > maxClientWidth)
         {
-            width = maxWidth;
-            clientWidth = Math.Max(120, width - frameWidth);
-            clientHeight = (int)(clientWidth * PhoneRatio);
-            height = clientHeight + nonClientHeight;
+            clientWidth = maxClientWidth;
+            clientHeight = clientWidth / aspect;
         }
 
-        return (width, height);
+        var maxClientHeight = workHeight * 0.92 - nonClientHeight;
+        if (clientHeight > maxClientHeight)
+        {
+            clientHeight = maxClientHeight;
+            clientWidth = clientHeight * aspect;
+        }
+
+        clientWidth = Math.Max(160, clientWidth);
+        clientHeight = Math.Max(120, clientHeight);
+
+        return ((int)Math.Round(clientWidth + frameWidth),
+                (int)Math.Round(clientHeight + nonClientHeight));
     }
 
     /// <summary>
@@ -277,15 +292,15 @@ public static class MirrorWindow
         return (FallbackFrameWidth, FallbackCaptionHeight);
     }
 
-    /// <summary>True if the window already has (roughly) the target iPhone shape.</summary>
-    public static bool IsPortraitSized(IntPtr hWnd, int tolerance)
+    /// <summary>True if the window already has (roughly) the shape of the given aspect.</summary>
+    public static bool IsAspectSized(IntPtr hWnd, double aspect, int tolerance)
     {
         if (hWnd == IntPtr.Zero || IsZoomed(hWnd) || !GetWindowRect(hWnd, out var rect))
         {
             return false;
         }
 
-        var (width, height) = PortraitSize(hWnd);
+        var (width, height) = AspectSize(hWnd, aspect);
         return Math.Abs(rect.Right - rect.Left - width) <= tolerance &&
                Math.Abs(rect.Bottom - rect.Top - height) <= tolerance;
     }

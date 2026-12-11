@@ -43,7 +43,24 @@ public static class QualityProbe
 
         var (address, isClient) = target.Value;
         var (linkMbps, wireless) = LinkInfo();
+        var sample = await MeasureAddressAsync(address, isClient, linkMbps, wireless, ct).ConfigureAwait(false);
 
+        // Many iPhones simply do not answer ICMP. Measured on the phone, that looks like a
+        // dead link (100 % loss) and the automatic mode would downgrade to Eco for nothing:
+        // fall back to the router, which is representative of the same Wi-Fi link.
+        if (isClient && sample.LossPercent >= 99.5 && Gateway() is { } gateway)
+        {
+            var fallback = await MeasureAddressAsync(gateway, false, linkMbps, wireless, ct)
+                .ConfigureAwait(false);
+            return fallback;
+        }
+
+        return sample;
+    }
+
+    private static async Task<NetworkSample> MeasureAddressAsync(IPAddress address, bool isClient,
+        double linkMbps, bool wireless, CancellationToken ct)
+    {
         var rtts = new List<double>();
         var lost = 0;
         using var ping = new Ping();
@@ -106,12 +123,16 @@ public static class QualityProbe
     {
         try
         {
+            // IPv4 and IPv6: an iPhone on the same Wi-Fi often connects with an IPv6
+            // link-local address (fe80::…%n), which an IPv4-only filter silently ignored —
+            // the measurement then fell back to the router instead of the device.
             var peer = IPGlobalProperties.GetIPGlobalProperties()
                 .GetActiveTcpConnections()
-                .Where(c => c.LocalEndPoint.AddressFamily == AddressFamily.InterNetwork)
                 .Where(c => c.LocalEndPoint.Port >= controlPort && c.LocalEndPoint.Port <= controlPort + 2)
                 .Select(c => c.RemoteEndPoint.Address)
-                .FirstOrDefault(a => !IPAddress.IsLoopback(a) && !a.Equals(IPAddress.Any));
+                .FirstOrDefault(a => !IPAddress.IsLoopback(a) &&
+                                     !a.Equals(IPAddress.Any) &&
+                                     !a.Equals(IPAddress.IPv6Any));
 
             if (peer is not null)
             {

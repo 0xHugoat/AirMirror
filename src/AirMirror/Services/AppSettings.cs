@@ -117,6 +117,7 @@ public sealed class AppSettings
     }
 
     /// <summary>Arguments passed to uxplay.exe.</summary>
+    /// <param name="decoder">Forced H.264 decoder (<c>-vd</c>), null to let the engine choose.</param>
     public List<string> BuildEngineArguments(string? decoder = null)
     {
         var name = string.IsNullOrWhiteSpace(DeviceName) ? Environment.MachineName : DeviceName.Trim();

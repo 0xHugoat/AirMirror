@@ -183,7 +183,7 @@ installs per user without elevation.
 dotnet publish src/AirMirror/AirMirror.csproj -c Release -r win-x64 --self-contained true -o dist
 
 # 2. Pack: the identity values come from Partner Center → Product identity.
-pwsh -File scripts/build-msix.ps1 -Version 1.1.0 `
+pwsh -File scripts/build-msix.ps1 -Version 1.2.0 `
      -IdentityName 'AirMirror.AirPlay' `
      -Publisher 'CN=00000000-0000-0000-0000-000000000000' `
      -PublisherDisplayName 'Your Name'
@@ -310,8 +310,10 @@ ships with the package. On the development PC, Smart App Control is 0: no settin
 | Automatic detection | UxPlay's built-in mDNS + fixed ports + firewall rule |
 | Disconnect button | ends the session (engine restart, the iPhone goes back to "not connected") |
 | Full screen | dedicated button (Win32 `WS_POPUP` on the current monitor), **never by default** |
-| Volume | Core Audio API (`IAudioEndpointVolume`) on the default output device |
-| Window "like the iPhone mirror" | native window whose **client area** (where the video shows) is exactly **9:19.5**, ~85 % of screen height, centered, movable; the shape is **reapplied** if GStreamer resizes its window (first frame, rotation) |
+| Volume | Core Audio API (`IAudioEndpointVolume`) on the default output device: 1 % per wheel notch, 0.5 % with Shift, sub-percent values kept (no rounding) |
+| Window shaped like the device | native window whose **client area** (where the video shows) matches the **frame the device sends** — measured: iPhone `498x1080` (9:19.5), iPad 3:4 — ~85 % of screen height, centered, movable; the shape is **reapplied** if GStreamer resizes its window (first frame, rotation) |
+| iPad support | no fixed ratio any more: the window follows the stream geometry, so a 4:3 iPad fills it instead of sitting in a 9:19.5 frame |
+| Screenshot | button capturing the mirror window to `Pictures\AirMirror\AirMirror-<date>.png` |
 | Modern UI | WPF, dark theme, no external dependency |
 | No control of the iPhone | not supported by the protocol, so absent by construction |
 
@@ -351,6 +353,52 @@ connection (measured: engine started after 1.5 s, against 3.6 s when the probe r
 Decoding: `decodebin` (UxPlay's default) picks `d3d12h264dec` (rank 258), which UxPlay's
 docs advise against on some NVIDIA cards. The app forces `d3d11h264dec` (rank 257, DXVA)
 when the `libgstd3d11.dll` plugin is present, and falls back to `decodebin` on failure.
+
+### 4.2 Device shape (iPhone and iPad)
+
+The engine prints the size of the stream it receives:
+
+```
+*** codec is h264: geometry is (w,h)=(498,1080) (source); (x,y)=(0,0); (w,h)=(498,1080)
+```
+
+That line is parsed (`EngineLog.TryParseGeometry`) and the mirror window is shaped from it:
+**0.4611 = 9/19.5** for an iPhone (the value above is from a real session, not a guess),
+3:4 for an iPad in portrait, 4:3 in landscape. Resizing the
+window is pointless without it, because the window is ours — only the engine knows what
+the client really sends. A new geometry (rotation, or another device) reshapes the window
+once, without fighting a window the user maximized.
+
+### 4.3 Screenshot
+
+**Screenshot** grabs the client area of the mirror window. The picture is drawn by a
+D3D11 flip-model surface, so `BitBlt` alone returns black: `PrintWindow` with
+`PW_RENDERFULLCONTENT` is tried first, and if the result is blank the code raises the
+window and blits the visible screen region instead. A frame that is still uniform (all
+black or all white) is rejected rather than saved. Files go to
+`%USERPROFILE%\Pictures\AirMirror\AirMirror-YYYY-MM-DD_HH-mm-ss.png`.
+
+Measured on a real session: a 387x838 client area produced a 385 KB PNG at the exact
+client size.
+
+#### Recording: implemented, measured, removed
+
+UxPlay 1.74 accepts `-mp4 <base>`, so recording was implemented and tested against a real
+iPhone session. It does **not** work with this engine build:
+
+* UxPlay pastes the file name into a GStreamer launch string
+  (`… ! filesink location=<value>`), where a backslash escapes the next character. A plain
+  `C:\Users\…` path therefore reached the sink as `Userscont…`, and the file was created
+  in the engine folder (measured: a 0-byte
+  `UserscontaVideosAirMirrorAirMirror-<date>.1.H264.AAC.mp4`). Forward slashes fix that.
+* With the path fixed, the file appears in `Videos\AirMirror` but stays **0 byte**, during
+  the stream *and* after the device stopped mirroring. Tested twice, on a 60 fps session;
+  `mp4mux` logs `Started recording to:` and then writes nothing.
+
+A button that silently writes empty files is worse than no button, so the feature was
+removed instead of shipped. Re-adding it needs a `GST_DEBUG=qtmux:6` session with a device
+attached, to find why the muxer never writes. No GIF either: the bundled GStreamer has no
+`gifenc` plugin.
 
 ## 5. Advanced settings
 
@@ -399,14 +447,18 @@ when the `libgstd3d11.dll` plugin is present, and falls back to `decodebin` on f
 | No sound | `wasapisink` missing → set `"AudioSink": "directsoundsink"` |
 | Black screen on Apple TV/Netflix content | DRM, not supported |
 | Window too large / unwanted full screen | untick "Full screen" if enabled, or `FitIPhoneWindow: true` |
+| iPad picture has bars / window is too narrow | the shape follows the stream: check the `geometry is (w,h)=…` line in the log; `FitIPhoneWindow: false` leaves the window untouched |
+| Screenshot is black | the window was minimized or fully covered by a protected surface; bring it back and retry |
 | Stuttering | run "Measure" then pick the recommended profile (e.g. "Responsive" 720p60) |
 | Smooth but lagging (~0.2 s) | tick "Minimum latency" (`-vsync no`) |
 
 ## 7. Checks performed
 
 * `dotnet build`: **0 warnings, 0 errors**.
-* `AirMirror.exe --selftest`: **13 checks** (English report, exit code = number of failures)
-  — persisted settings, engine arguments,
+* `AirMirror.exe --selftest`: **16 checks** (English report, exit code = number of failures)
+  — persisted settings, engine arguments, device geometry parsing (iPhone 498x1080 →
+  0.461:1 = 9:19.5, iPad 1640x2360 → 0.695:1 = 3:4), stream statistics filtering, blank
+  frame rejection,
   `uxplay.exe` located (`engine\uxplay.exe`), GStreamer DLLs located (next to the engine,
   or `C:\msys64\ucrt64\bin` as a fallback), default audio device, volume read/write (67 %
   read then written back), Win32 window enumeration, network latency measurement, engine
@@ -476,8 +528,53 @@ when the `libgstd3d11.dll` plugin is present, and falls back to `decodebin` on f
   `encoderCurrentFPS = 60` in the iPhone's stream statistics. The mirror window came up at
   **544x1183** (9:19.5 client area) and the app logged `Client connected: mirror window
   found.` / `iPhone-shaped mirror window (544x1183).`
+* **Screenshot verified on a real window** (disposable `build/capturetest/` harness
+  compiled against `ScreenCapture.cs`): a 640x400 WPF window captured through
+  `PrintWindow` + `PW_RENDERFULLCONTENT` produced a **132 808-byte PNG** with a valid
+  signature, written to `Pictures\AirMirror\`. The blank-frame guard is covered by the
+  self-test (all-black rejected, uniform grey kept).
+* **Recording removed after measurement** (see §4.3): `-mp4` creates the file but writes
+  0 byte, checked during a live 60 fps session and again after the device disconnected.
+* **Live session measured** (iPhone, 60 fps): mirror window `403x877` with a **387x838**
+  client area, i.e. **0.4618 = 9/19.5**; the phone reported `submitSurfaceFPS 60`,
+  `sentFramesAvg 60`, `encoderDropFPS 0` and `rttAvg 19 ms`. Screenshot from that session:
+  a 385 KB PNG at 387x838.
+* **Idle cost measured** (engine running, no client): app **78 ms of CPU over 20 s**
+  (0.39 % of one core), engine 63 ms, 144 MB / 14 threads; over a 60 s soak the working set
+  stayed between 132 and 140 MB with no thread growth, and the CPU rate settled at
+  ~190 ms per 30 s once the UI-automation client used for the test was gone (its first
+  samples are inflated by the automation peers it builds).
+* **mDNS state surfaced**: the app now checks by PID every 10 s that the engine owns
+  UDP 5353 and says `mDNS (UDP 5353) bound by the engine: the PC is discoverable.`; when
+  it does not, the status line switches to "Invisible — mDNS port taken" and names the
+  process. Reproducing that failure on demand was not possible: Windows lets the engine
+  share the socket (SO_REUSEADDR) even against an "exclusive" holder, and the real loss
+  happens only with a process that refuses sharing.
+* **Bugs found and fixed in the optimisation pass** (each one verified):
+  * every engine restart ran `Kill` + `WaitForExit(3000)` **on the UI thread**: changing
+    the quality profile, disconnecting or renaming the receiver could
+    freeze the window for up to 3 s. Restarts now run on a worker thread with the buttons
+    disabled meanwhile — measured: **worst UI response 42 ms** while a restart was running.
+  * a second copy of the app started a second engine that could not bind the ports while
+    its window still claimed "Ready": a session mutex now refuses it (verified: dialog,
+    exit code **1**, one engine left).
+  * the volume label used `InvariantCulture` (`63.4 %`) in a French UI; it now follows the
+    system culture (**75,8 %**).
+  * automatic quality: an iPhone that ignores ICMP looked like 100 % loss and forced the
+    **Eco** profile. The probe now falls back to the router in that case.
+  * the log box is no longer rewritten while a text selection is active (lines keep being
+    queued, none are lost).
+* **Startup and shutdown measured**: window visible at **1.1–2.4 s** (median 1725 ms over
+  6 warm launches), engine started ~30 ms later, close in **277 ms** with no orphan
+  engine. `PublishReadyToRun=true` was tried and **rejected**: median **2086 ms** against
+  1725 ms — slower, because startup is dominated by loading the self-contained runtime,
+  not by JITing this assembly.
+* **Idle cost after the fixes**: 0.86 %, then 0.39 %, then 0.23 % of one core over three
+  20 s windows (settling), 139 MB, 13–16 threads.
 * **Not verified**: end-to-end latency (glass-to-glass) with a real iPhone, the visual
-  effect of each profile under load, and how the frame behaves on a display with scaling
-  > 100 % (it is measured there, so tracked, but not tested).
+  effect of each profile under load, how the frame behaves on a display with scaling
+  > 100 % (it is measured there, so tracked, but not tested), and **an iPad session**:
+  no iPad was available, so the geometry parsing and the 4:3 shape are exercised by
+  unit-level checks, not by a device.
 
 See §2 for the licensing limits before distributing anything.

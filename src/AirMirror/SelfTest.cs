@@ -62,6 +62,60 @@ internal static class SelfTest
             resIndex >= 0 && profileArgs[resIndex + 1] == "1280x720",
             "minimal → 1280x720 @ 60 fps");
 
+        // 1d. Engine log parsing: the shape of the device and the recording state are
+        // read from lines UxPlay prints at INFO level.
+        // 498x1080 is what a real iPhone sent (seen in the log of the first working session);
+        // 1640x2360 is an iPad 10.9" in portrait. They must give 9:19.5 and 3:4.
+        var phoneOk = EngineLog.TryParseGeometry(
+            "*** codec is h264: geometry is (w,h)=(498,1080) (source); (x,y)=(0,0); (w,h)=(498,1080)",
+            out var phoneWidth, out var phoneHeight);
+        var padOk = EngineLog.TryParseGeometry(
+            "*** codec is h264: geometry is (w,h)=(1640,2360) (source); (x,y)=(0,0); (w,h)=(1640,2360)",
+            out var padWidth, out var padHeight);
+        Check("Device geometry parsed", phoneOk && padOk &&
+                                         phoneHeight == 1080 && padWidth == 1640 &&
+                                         phoneWidth / (double)phoneHeight is > 0.45 and < 0.47 &&
+                                         padWidth / (double)padHeight is > 0.69 and < 0.70,
+            $"iPhone {phoneWidth}x{phoneHeight} → {phoneWidth / (double)phoneHeight:0.###}:1, " +
+            $"iPad {padWidth}x{padHeight} → {padWidth / (double)padHeight:0.###}:1");
+
+        // The stream statistics arrive as a plist, ~40 XML lines per second: they must be
+        // swallowed and replaced by one readable line.
+        var stats = new EngineLog.StreamStatsParser();
+        var eaten = 0;
+        string? digest = null;
+        foreach (var line in new[]
+                 {
+                     "\t<key>submitSurfaceFPS</key>", "\t<integer>60</integer>",
+                     "\t<key>encoderDropFPS</key>", "\t<integer>2</integer>",
+                     "\t<key>rttAvg</key>", "\t<integer>19</integer>",
+                     "\t</dict>", "\t</plist>"
+                 })
+        {
+            if (stats.Feed(line, out var line6))
+            {
+                eaten++;
+                digest ??= line6;
+            }
+        }
+
+        Check("Stream stats filtered", eaten == 8 && digest is not null &&
+                                       digest.Contains("60 fps sent") &&
+                                       digest.Contains("2 dropped") &&
+                                       digest.Contains("RTT 19 ms"),
+            digest ?? "no summary produced");
+
+        // 1e. A black frame must be rejected before it is saved as a "screenshot".
+        var probeBitmap = new System.Windows.Media.Imaging.WriteableBitmap(
+            8, 8, 96, 96, System.Windows.Media.PixelFormats.Bgra32, null);
+        var pixels = new byte[8 * 8 * 4];
+        probeBitmap.WritePixels(new System.Windows.Int32Rect(0, 0, 8, 8), pixels, 8 * 4, 0);
+        var blackRejected = ScreenCapture.IsBlank(probeBitmap);
+        Array.Fill(pixels, (byte)120);
+        probeBitmap.WritePixels(new System.Windows.Int32Rect(0, 0, 8, 8), pixels, 8 * 4, 0);
+        Check("Blank capture detection", blackRejected && !ScreenCapture.IsBlank(probeBitmap),
+            "all-black frame rejected, uniform grey kept");
+
         // 1c. Network latency measurement (to the connected iPhone, otherwise the gateway).
         var sample = QualityProbe.MeasureAsync(settings.Port).GetAwaiter().GetResult();
         Check("Network latency measurement", sample is not null,

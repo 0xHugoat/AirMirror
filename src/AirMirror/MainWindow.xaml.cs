@@ -1,11 +1,13 @@
 using System;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Threading.Tasks;
 using System.Windows.Threading;
 using AirMirror.Services;
 
@@ -24,6 +26,9 @@ public partial class MainWindow : Window
     private const int MaxPortraitFixes = 12;
 
     private IntPtr _mirrorHwnd = IntPtr.Zero;
+
+    /// <summary>Video aspect (width / height) of the connected device: iPhone 9:19.5, iPad 3:4.</summary>
+    private double _mirrorAspect = MirrorWindow.DefaultAspect;
     private string? _enginePath;
     private int _tick;
     private int _portraitFixes;
@@ -31,8 +36,15 @@ public partial class MainWindow : Window
     private bool _syncingVolume;
     private bool _started;
     private bool _measuring;
+    private bool _restarting;
     private bool _autoMeasurePending;
     private NetworkSample? _lastSample;
+
+    // mDNS state of the running engine: without UDP 5353 the PC is simply invisible to the
+    // iPhone while the engine looks perfectly healthy. Checked every 10 s.
+    private bool? _mdnsBound;
+    private int _mdnsPid;
+    private string _mdnsOwners = "";
     private readonly bool _packaged = AppPackage.IsPackaged;
 
     public MainWindow()
@@ -43,6 +55,8 @@ public partial class MainWindow : Window
         _engine = new AirPlayEngine(_settings);
         _engine.LogReceived += AppendLog;
         _engine.Changed += () => Dispatcher.BeginInvoke(new Action(RefreshState));
+        _engine.SourceGeometry += (width, height) =>
+            Dispatcher.BeginInvoke(new Action(() => OnSourceGeometry(width, height)));
 
         NameBox.Text = _settings.DeviceName;
         FitCheck.IsChecked = _settings.FitIPhoneWindow;
@@ -135,6 +149,18 @@ public partial class MainWindow : Window
         var pid = _engine.ProcessId;
         if (pid is int processId)
         {
+            if (_mdnsPid != processId)
+            {
+                // New engine process: its mDNS state is unknown until it had time to bind.
+                _mdnsPid = processId;
+                _mdnsBound = null;
+            }
+
+            if (_tick % 20 == 0)
+            {
+                UpdateMdnsState(processId);
+            }
+
             // A closed mirror window is detected with a single IsWindow call, so the
             // expensive scan below is not needed to notice it.
             if (_mirrorHwnd != IntPtr.Zero && !MirrorWindow.IsAlive(_mirrorHwnd))
@@ -154,14 +180,14 @@ public partial class MainWindow : Window
                 {
                     _mirrorHwnd = hwnd;
                     _portraitFixes = 0;
-                    MirrorWindow.SetTitle(hwnd, $"iPhone mirror — {_engine.ServerName}");
+                    MirrorWindow.SetTitle(hwnd, $"Mirror — {_engine.ServerName}");
                     MirrorWindow.SetTopMost(hwnd, _settings.KeepMirrorOnTop);
                     AppendLog("Client connected: mirror window found.");
                     _autoMeasurePending = _settings.Quality == "auto";
                 }
             }
 
-            EnforcePortraitWindow();
+            EnforceWindowShape();
             _engine.SetClientConnected(_mirrorHwnd != IntPtr.Zero);
         }
         else if (_mirrorHwnd != IntPtr.Zero)
@@ -295,10 +321,8 @@ public partial class MainWindow : Window
             return;
         }
 
-        _engine.Restart();
-        _portraitFixes = 0;
-        AppendLog($"Video quality: {label} — engine restarted.");
-        RefreshState();
+        _ = RunEngineActionAsync(() => _engine.Restart(),
+            $"Video quality: {label} — engine restarted.");
     }
 
     private async Task<NetworkSample?> MeasureNetworkAsync()
@@ -402,11 +426,37 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// Keeps the mirror window in the iPhone shape. GStreamer resizes its window
+    /// Shape of the client's video, read from the engine log:
+    /// "geometry is (w,h)=(1080,1920) (source)". It is the only reliable source — the
+    /// mirror window is resized by us, so its own size says nothing about the device.
+    /// </summary>
+    private void OnSourceGeometry(int width, int height)
+    {
+        var aspect = width / (double)height;
+        if (Math.Abs(aspect - _mirrorAspect) < 0.01)
+        {
+            return;
+        }
+
+        _mirrorAspect = aspect;
+        _portraitFixes = 0;
+
+        var shape = aspect < 0.8 ? "portrait" : aspect > 1.2 ? "landscape" : "square-ish";
+        AppendLog($"Device shape: {width}x{height} ({aspect:0.###}:1, {shape}) — mirror window fitted.");
+
+        if (_mirrorHwnd != IntPtr.Zero && _settings.FitIPhoneWindow &&
+            !MirrorWindow.IsFullscreen(_mirrorHwnd) && !MirrorWindow.IsMaximized(_mirrorHwnd))
+        {
+            MirrorWindow.ApplyAspect(_mirrorHwnd, _mirrorAspect);
+        }
+    }
+
+    /// <summary>
+    /// Keeps the mirror window in the shape of the device. GStreamer resizes its window
     /// when the first frame arrives (and on every rotation): sizing it once at
     /// discovery time does not hold.
     /// </summary>
-    private void EnforcePortraitWindow()
+    private void EnforceWindowShape()
     {
         if (_mirrorHwnd == IntPtr.Zero || !_settings.FitIPhoneWindow)
         {
@@ -431,23 +481,47 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (!MirrorWindow.IsPortraitSized(_mirrorHwnd, 14))
+        if (!MirrorWindow.IsAspectSized(_mirrorHwnd, _mirrorAspect, 14))
         {
-            MirrorWindow.ApplyPortrait(_mirrorHwnd);
+            MirrorWindow.ApplyAspect(_mirrorHwnd, _mirrorAspect);
             _portraitFixes++;
 
             if (_portraitFixes <= 2)
             {
                 var (width, height) = MirrorWindow.SizeOf(_mirrorHwnd);
-                AppendLog($"iPhone-shaped mirror window ({width}x{height}).");
+                AppendLog($"Mirror window fitted ({width}x{height}).");
             }
         }
+    }
+
+    /// <summary>
+    /// Follows the mDNS socket of the engine. UxPlay stays alive and reports nothing when it
+    /// loses the race for UDP 5353 (Bonjour, Chrome, other apps): the iPhone then never lists
+    /// the PC. This is the only place where that failure becomes visible.
+    /// </summary>
+    private void UpdateMdnsState(int processId)
+    {
+        var bound = PortCheck.MdnsBound(processId);
+        var owners = bound ? "" : PortCheck.MdnsOwners(processId);
+
+        if (bound != _mdnsBound)
+        {
+            _mdnsBound = bound;
+            AppendLog(bound
+                ? "mDNS (UDP 5353) bound by the engine: the PC is discoverable."
+                : $"mDNS (UDP 5353) taken by {(owners.Length > 0 ? owners : "another app")}: " +
+                  "the PC will not appear in Screen Mirroring.");
+        }
+
+        _mdnsOwners = owners;
     }
 
     private void UpdateControls()
     {
         var running = _engine.ProcessId is not null;
         var connected = _mirrorHwnd != IntPtr.Zero;
+
+        StartButton.IsEnabled = !_restarting;
 
         var startText = running ? "Stop receiving" : "Start receiving";
         if (!Equals(StartButton.Content, startText))
@@ -457,6 +531,7 @@ public partial class MainWindow : Window
 
         DisconnectButton.IsEnabled = running;
         FullscreenButton.IsEnabled = connected;
+        CaptureButton.IsEnabled = connected;
         FirewallButton.IsEnabled = !_packaged && _enginePath is not null;
     }
 
@@ -473,17 +548,23 @@ public partial class MainWindow : Window
         else if (!running)
         {
             SetStatus("Receiver stopped", "MutedBrush",
-                "Start receiving: this PC will appear in \"Screen Mirroring\" on the iPhone.");
+                "Start receiving: this PC will appear in \"Screen Mirroring\" on the iPhone or iPad.");
+        }
+        else if (!connected && _mdnsBound == false)
+        {
+            SetStatus("Invisible — mDNS port taken", "WarnBrush",
+                $"UDP 5353 is held by {(_mdnsOwners.Length > 0 ? _mdnsOwners : "another app")}. " +
+                "Without mDNS the PC never appears in Screen Mirroring: close that app, then restart reception.");
         }
         else if (!connected)
         {
-            SetStatus("Ready — waiting for the iPhone", "AccentBrush",
+            SetStatus("Ready — waiting for the device", "AccentBrush",
                 $"Device: \"{_engine.ServerName}\" • ports {_settings.Port}-{_settings.Port + 2} • same Wi-Fi required.");
         }
         else
         {
-            SetStatus("iPhone connected", "OkBrush",
-                "Mirror shown in its window. Use \"Full screen\" to enlarge it.");
+            SetStatus("Device connected", "OkBrush",
+                "Mirror shown in its window. Use \"Full screen\" or \"Screenshot\" to capture it.");
         }
     }
 
@@ -522,35 +603,69 @@ public partial class MainWindow : Window
 
     private void FlushLog()
     {
-        if (_pendingLog.Count == 0)
+        // Lines stay queued: nothing is lost while a selection is active.
+        if (_pendingLog.Count == 0 || LogBox.SelectionLength > 0)
         {
             return;
         }
 
+        var appended = 0;
         while (_pendingLog.Count > 0)
         {
             _logLines.Add(_pendingLog.Dequeue());
+            appended++;
         }
 
+        var trimmed = false;
         if (_logLines.Count > MaxLogLines)
         {
             _logLines.RemoveRange(0, _logLines.Count - MaxLogLines);
+            trimmed = true;
         }
 
-        LogBox.Text = string.Join(Environment.NewLine, _logLines);
+        if (trimmed || LogBox.Text.Length == 0)
+        {
+            // Trimming needs a full rewrite: it happens once per MaxLogLines new lines.
+            LogBox.Text = string.Join(Environment.NewLine, _logLines);
+        }
+        else
+        {
+            // Appending one batch is much cheaper than reassigning Text: the box does not
+            // re-parse the 200 lines it already holds.
+            var addition = new StringBuilder(appended * 64);
+            for (var i = _logLines.Count - appended; i < _logLines.Count; i++)
+            {
+                addition.Append(Environment.NewLine).Append(_logLines[i]);
+            }
+
+            LogBox.AppendText(addition.ToString());
+        }
+
         LogBox.ScrollToEnd();
     }
 
     // ======================= Volume =======================
 
+    /// <summary>Whole percent when the value is whole, one decimal otherwise: the slider is no
+    /// longer rounded, so a position of 63.4 is reported as 63.4 and not 63.
+    /// The current culture is used on purpose: a French Windows shows "63,4 %".</summary>
+    private static string FormatVolume(double percent) =>
+        percent.ToString("0.#", CultureInfo.CurrentCulture) + " %";
+
     private void SyncVolumeFromSystem()
     {
+        if (!_audio.IsAvailable)
+        {
+            VolumeText.Text = "—";
+            return;
+        }
+
         _syncingVolume = true;
         try
         {
             var volume = _audio.Volume * 100;
-            VolumeSlider.Value = Math.Round(volume);
-            VolumeText.Text = $"{Math.Round(volume)} %";
+            VolumeSlider.Value = Math.Clamp(volume, 0, 100);
+            VolumeText.Text = FormatVolume(volume);
             MuteCheck.IsChecked = _audio.Muted;
         }
         finally
@@ -566,8 +681,10 @@ public partial class MainWindow : Window
             return;
         }
 
+        // The exact slider position is pushed to the device: a mouse pixel on the track
+        // is worth about 0.3 %, so rounding here used to throw that resolution away.
         _audio.Volume = e.NewValue / 100.0;
-        VolumeText.Text = $"{Math.Round(e.NewValue)} %";
+        VolumeText.Text = FormatVolume(e.NewValue);
 
         if (e.NewValue > 0 && _audio.Muted)
         {
@@ -581,14 +698,18 @@ public partial class MainWindow : Window
     /// <summary>Reflects in the UI a volume changed outside the application.</summary>
     private void SyncVolumeIfChanged()
     {
-        if (VolumeSlider.IsMouseCaptureWithin)
+        // Without an output device the scalar reads 0: do not drag the slider to zero.
+        if (!_audio.IsAvailable || VolumeSlider.IsMouseCaptureWithin)
         {
             return;
         }
 
         var volume = _audio.Volume * 100;
         var muted = _audio.Muted;
-        if (Math.Abs(VolumeSlider.Value - volume) < 0.75 && MuteCheck.IsChecked == muted)
+
+        // 0.5 % instead of 0.75: a genuine 1 % change made from the Windows mixer is no
+        // longer swallowed, and the comparison is done on the real value, not a rounded one.
+        if (Math.Abs(VolumeSlider.Value - volume) < 0.5 && MuteCheck.IsChecked == muted)
         {
             return;
         }
@@ -596,14 +717,31 @@ public partial class MainWindow : Window
         _syncingVolume = true;
         try
         {
-            VolumeSlider.Value = Math.Round(volume);
-            VolumeText.Text = $"{Math.Round(volume)} %";
+            VolumeSlider.Value = Math.Clamp(volume, 0, 100);
+            VolumeText.Text = FormatVolume(volume);
             MuteCheck.IsChecked = muted;
         }
         finally
         {
             _syncingVolume = false;
         }
+    }
+
+    /// <summary>
+    /// Mouse wheel: 1 % per notch, 0.5 % with Shift held. Arrow keys already move by
+    /// SmallChange (1 %) once the slider has focus.
+    /// </summary>
+    private void VolumeSlider_MouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (!_ready)
+        {
+            return;
+        }
+
+        var step = (Keyboard.Modifiers & ModifierKeys.Shift) != 0 ? 0.5 : 1.0;
+        var next = Math.Clamp(VolumeSlider.Value + (e.Delta > 0 ? step : -step), 0, 100);
+        VolumeSlider.Value = next;
+        e.Handled = true;
     }
 
     private void Mute_Changed(object sender, RoutedEventArgs e)
@@ -618,27 +756,55 @@ public partial class MainWindow : Window
 
     // ======================= Actions =======================
 
-    private void StartStop_Click(object sender, RoutedEventArgs e)
+    /// <summary>
+    /// Runs a stop/start action on a worker thread. Stopping uxplay waits for the process
+    /// to exit (up to 3 s): on the UI thread that froze the window on every quality change,
+    /// disconnect, recording toggle and rename.
+    /// </summary>
+    private async Task RunEngineActionAsync(Action action, string? log = null)
+    {
+        if (_restarting)
+        {
+            return;
+        }
+
+        _restarting = true;
+        UpdateControls();
+        try
+        {
+            await Task.Run(action);
+            if (log is not null)
+            {
+                AppendLog(log);
+            }
+        }
+        catch (Exception ex)
+        {
+            AppendLog("Engine action failed: " + ex.Message);
+        }
+        finally
+        {
+            _restarting = false;
+            RefreshState();
+        }
+    }
+
+    private async void StartStop_Click(object sender, RoutedEventArgs e)
     {
         if (_engine.ProcessId is not null)
         {
-            _engine.Stop();
-            AppendLog("Reception stopped.");
-        }
-        else
-        {
-            _engine.Start();
+            await RunEngineActionAsync(() => _engine.Stop(), "Reception stopped.");
+            return;
         }
 
-        RefreshState();
+        await RunEngineActionAsync(() => _engine.Start());
     }
 
-    private void Disconnect_Click(object sender, RoutedEventArgs e)
+    private async void Disconnect_Click(object sender, RoutedEventArgs e)
     {
-        _engine.DisconnectClient();
         _mirrorHwnd = IntPtr.Zero;
-        AppendLog("Disconnected: AirPlay session closed, receiver restarted.");
-        RefreshState();
+        await RunEngineActionAsync(() => _engine.DisconnectClient(),
+            "Disconnected: AirPlay session closed, receiver restarted.");
     }
 
     private void Fullscreen_Click(object sender, RoutedEventArgs e)
@@ -654,11 +820,11 @@ public partial class MainWindow : Window
         var fullscreen = MirrorWindow.IsFullscreen(_mirrorHwnd);
         if (!fullscreen)
         {
-            // Back to a window: reapply the iPhone shape right away.
+            // Back to a window: reapply the device shape right away.
             _portraitFixes = 0;
             if (_settings.FitIPhoneWindow)
             {
-                MirrorWindow.ApplyPortrait(_mirrorHwnd);
+                MirrorWindow.ApplyAspect(_mirrorHwnd, _mirrorAspect);
             }
         }
 
@@ -681,8 +847,35 @@ public partial class MainWindow : Window
 
         if (_mirrorHwnd != IntPtr.Zero && _settings.FitIPhoneWindow)
         {
-            MirrorWindow.ApplyPortrait(_mirrorHwnd);
+            MirrorWindow.ApplyAspect(_mirrorHwnd, _mirrorAspect);
         }
+    }
+
+    /// <summary>
+    /// Screenshot of the mirror window, written to Pictures\AirMirror. Capturing is slow
+    /// (PrintWindow plus a possible screen fallback), so it runs off the UI thread.
+    /// </summary>
+    private void Capture_Click(object sender, RoutedEventArgs e)
+    {
+        var hwnd = _mirrorHwnd;
+        if (hwnd == IntPtr.Zero)
+        {
+            AppendLog("Screenshot: no active mirror window.");
+            return;
+        }
+
+        CaptureButton.IsEnabled = false;
+        Task.Run(() =>
+        {
+            var path = ScreenCapture.CaptureClientArea(hwnd, out var error);
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                AppendLog(path is not null
+                    ? $"Screenshot saved: {path}"
+                    : $"Screenshot failed: {error}.");
+                CaptureButton.IsEnabled = _mirrorHwnd != IntPtr.Zero;
+            }));
+        });
     }
 
     private void TopMost_Changed(object sender, RoutedEventArgs e)
@@ -717,8 +910,13 @@ public partial class MainWindow : Window
         if (_engine.ProcessId is not null && _mirrorHwnd == IntPtr.Zero)
         {
             // The name is announced when the engine starts: restart it cold.
-            _engine.Restart();
-            AppendLog($"Receiver name: \"{name}\".");
+            _ = RunEngineActionAsync(() => _engine.Restart(), $"Receiver name: \"{name}\".");
+        }
+        else if (_engine.ProcessId is not null)
+        {
+            // A session is running and restarting would end it: the name is only announced
+            // at engine start, so be explicit instead of leaving the box silently out of sync.
+            AppendLog($"Name \"{name}\" saved: it is announced on the next connection.");
         }
     }
 
