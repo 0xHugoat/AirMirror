@@ -177,6 +177,12 @@ public static class MirrorWindow
         return count;
     }
 
+    /// <summary>Cheap liveness check (no enumeration): used instead of rescanning every tick.</summary>
+    public static bool IsAlive(IntPtr hWnd) => hWnd != IntPtr.Zero && IsWindow(hWnd);
+
+    /// <summary>True when the user maximized the mirror window.</summary>
+    public static bool IsMaximized(IntPtr hWnd) => hWnd != IntPtr.Zero && IsZoomed(hWnd);
+
     public static void SetTitle(IntPtr hWnd, string title) => SetWindowText(hWnd, title);
 
     public static void Activate(IntPtr hWnd) => SetForegroundWindow(hWnd);

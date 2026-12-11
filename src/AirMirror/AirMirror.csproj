@@ -7,6 +7,14 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
     <AssemblyName>AirMirror</AssemblyName>
+    <Version>1.2.0</Version>
+    <FileVersion>1.2.0.0</FileVersion>
+    <AssemblyVersion>1.2.0.0</AssemblyVersion>
+    <Company>AirMirror</Company>
+    <Product>AirMirror</Product>
+    <AssemblyTitle>AirMirror - AirPlay receiver for Windows</AssemblyTitle>
+    <Description>AirPlay receiver for Windows: the iPhone screen in an iPhone-shaped window.</Description>
+    <Copyright>GPLv3 - UxPlay engine compiled from source</Copyright>
     <RootNamespace>AirMirror</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <SatelliteResourceLanguages>fr;en</SatelliteResourceLanguages>

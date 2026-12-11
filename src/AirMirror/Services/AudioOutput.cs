@@ -8,7 +8,7 @@ namespace AirMirror.Services;
 /// (no external dependency). That device receives the sound sent by the iPhone,
 /// so changing this volume changes the mirror audio.
 /// </summary>
-public sealed class AudioOutput
+public sealed class AudioOutput : IDisposable
 {
     [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")]
     private class MmDeviceEnumerator
@@ -68,6 +68,7 @@ public sealed class AudioOutput
     private const int ClsCtxAll = 23;
 
     private IAudioEndpointVolume? _volume;
+    private IMMDeviceEnumerator? _enumerator;
     private string? _deviceId;
 
     public double Volume
@@ -142,38 +143,72 @@ public sealed class AudioOutput
     {
         get
         {
-            var enumerator = (IMMDeviceEnumerator)new MmDeviceEnumerator();
-            var hr = enumerator.GetDefaultAudioEndpoint(EDataFlow.Render, ERole.Console, out var device);
-            if (hr != 0)
+            try
+            {
+                // The enumerator is created once: the volume is polled every two
+                // seconds, and a fresh CoCreate per poll was pure COM churn.
+                _enumerator ??= (IMMDeviceEnumerator)new MmDeviceEnumerator();
+
+                var hr = _enumerator.GetDefaultAudioEndpoint(EDataFlow.Render, ERole.Console, out var device);
+                if (hr != 0 || device is null)
+                {
+                    return null;
+                }
+
+                try
+                {
+                    // The default device can change during a session (headset plugged in
+                    // to listen to the iPhone): track its identifier instead of keeping
+                    // the first one found forever.
+                    device.GetId(out var deviceId);
+                    if (_volume is not null && deviceId == _deviceId)
+                    {
+                        return _volume;
+                    }
+
+                    var iid = typeof(IAudioEndpointVolume).GUID;
+                    hr = device.Activate(ref iid, ClsCtxAll, IntPtr.Zero, out var iface);
+                    if (hr != 0)
+                    {
+                        return null;
+                    }
+
+                    if (_volume is not null)
+                    {
+                        Marshal.ReleaseComObject(_volume);
+                        _volume = null;
+                    }
+
+                    _volume = (IAudioEndpointVolume)iface;
+                    _deviceId = deviceId;
+                    return _volume;
+                }
+                finally
+                {
+                    // The device is only used to reach the volume interface; without
+                    // this release every poll leaked one COM object.
+                    Marshal.ReleaseComObject(device);
+                }
+            }
+            catch
             {
                 return null;
             }
+        }
+    }
 
-            // The default device can change during a session (headset plugged in
-            // to listen to the iPhone): track its identifier instead of keeping
-            // the first one found forever.
-            device.GetId(out var deviceId);
-            if (_volume is not null && deviceId == _deviceId)
-            {
-                return _volume;
-            }
+    public void Dispose()
+    {
+        if (_volume is not null)
+        {
+            Marshal.ReleaseComObject(_volume);
+            _volume = null;
+        }
 
-            var iid = typeof(IAudioEndpointVolume).GUID;
-            hr = device.Activate(ref iid, ClsCtxAll, IntPtr.Zero, out var iface);
-            if (hr != 0)
-            {
-                return null;
-            }
-
-            if (_volume is not null)
-            {
-                Marshal.ReleaseComObject(_volume);
-                _volume = null;
-            }
-
-            _volume = (IAudioEndpointVolume)iface;
-            _deviceId = deviceId;
-            return _volume;
+        if (_enumerator is not null)
+        {
+            Marshal.ReleaseComObject(_enumerator);
+            _enumerator = null;
         }
     }
 }

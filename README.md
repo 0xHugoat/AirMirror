@@ -63,6 +63,11 @@ limitation of this app but of the protocol.
 
 ## 2. Licensing and Apple restrictions — read before distributing anything
 
+**AirMirror itself is licensed under the GNU General Public License v3** — full text in
+[LICENSE](LICENSE). It ships the UxPlay engine, which is GPLv3, so the package as a whole
+must stay GPLv3: every binary distribution has to come with the sources of this repository
+*and* of the engine, and cannot be relicensed under other terms.
+
 * **AirPlay is not a public protocol.** Apple publishes no reception specification;
   official receivers (AirServer, Reflector, TVs, speakers) go through the **MFi** program,
   with an authentication chip and the **MFi-SAP** key exchange (AES-128, ECDH Curve25519,
@@ -104,6 +109,14 @@ Download `AirMirror-Setup.msi` from the Releases page and **double-click it**:
 4. On the first launch, click **"Allow through Windows Firewall"** once (see §3 d). This is
    the only action left, and it does ask for UAC, because firewall rules are machine-wide.
 
+Measured on a standard user account (no administrator rights):
+`msiexec /i AirMirror-Setup.msi /qn` returns 0, the files land in
+`%LOCALAPPDATA%\AirMirror` (engine included: 143 DLLs, 43 plugins), and both shortcuts are
+created. Uninstall removes the folder, both shortcuts and the registry entries, and keeps
+`%APPDATA%\AirMirror`. One nuance: the uninstall entry is registered machine-wide
+(`HKLM\...\Uninstall`), so removing the app from *Settings* can ask for elevation even
+though the installation itself did not.
+
 To remove it: *Settings → Apps → Installed apps → AirMirror → Uninstall* (or
 `msiexec /x AirMirror-Setup.msi`). The shortcuts and the program folder go away; the settings
 in `%APPDATA%\AirMirror` are kept on purpose so a reinstall finds your quality profile again.
@@ -141,17 +154,79 @@ dotnet publish src/AirMirror/AirMirror.csproj -c Release -r win-x64 --self-conta
 cp -r engine dist/engine
 
 # Optional portable archive, if a no-installer download is wanted (dist/ is git-ignored)
-powershell -NoProfile -Command "Compress-Archive -Path 'dist\*' -DestinationPath 'dist-AirMirror-win-x64.zip' -Force"
+# Use the bsdtar shipped with Windows 10/11. Compress-Archive (and .NET's
+# CreateFromDirectory under PowerShell 5.1) stores 'engine\uxplay.exe' with backslashes,
+# which is not valid in a zip and breaks extraction outside Windows.
+"C:\Windows\System32\tar.exe" -a -c -f dist-AirMirror-win-x64.zip -C dist .
 
 # Installer for a GitHub Release (WiX v5 as a dotnet tool, no admin)
 dotnet tool install --global wix --version 5.*
 wix extension add WixToolset.UI.wixext/5.0.2
-wix build installer/AirMirror.wxs -o dist-AirMirror-Setup.msi -arch x64 -ext WixToolset.UI.wixext
+# Name the output exactly like the release asset: the README and the uninstall
+# command both expect AirMirror-Setup.msi
+wix build installer/AirMirror.wxs -o AirMirror-Setup.msi -arch x64 -ext WixToolset.UI.wixext
 ```
 
 Do not use `-p:PublishSingleFile=true`: WPF published as a single file fails at startup
 (`BadImageFormatException` on `DirectWriteForwarder.dll`). Current sizes: `dist\` ~326 MB
 (453 files, ~325 MB once installed), MSI ~114 MB.
+
+### c-2) Package for the Microsoft Store (MSIX)
+
+The MSI above stays the way to ship on GitHub, but an unsigned installer is exactly what
+makes Windows show *"Windows protected your PC"*. A Store submission removes that: the
+Store re-signs the package with a Microsoft certificate, so it carries full reputation and
+installs per user without elevation.
+
+```bash
+# 1. Same build as §3 c: published app in dist\, bundled engine in engine\.
+dotnet publish src/AirMirror/AirMirror.csproj -c Release -r win-x64 --self-contained true -o dist
+
+# 2. Pack: the identity values come from Partner Center → Product identity.
+pwsh -File scripts/build-msix.ps1 -Version 1.1.0 `
+     -IdentityName 'AirMirror.AirPlay' `
+     -Publisher 'CN=00000000-0000-0000-0000-000000000000' `
+     -PublisherDisplayName 'Your Name'
+
+# → dist-AirMirror.msix, uploaded in Partner Center → Packages.
+```
+
+* `makeappx.exe` (and `signtool.exe`) come from the Windows SDK:
+  `winget install Microsoft.WindowsSDK.10.0.26100`. Without administrator rights the
+  same tools come from the NuGet package `Microsoft.Windows.SDK.BuildTools`: extract it
+  into `build\sdk\tools` and the script finds them there (measured with the bundled
+  engine: 187 MB on disk, `.msix` 135 MB, against a 114 MB MSI).
+* The `.msix` does **not** have to be signed for a Store submission: the Store replaces
+  any signature with its own, so the default output is unsigned. `-DevCertificate`
+  creates a self-signed certificate for a local `Add-AppxPackage` test, `-Thumbprint`
+  signs with an existing certificate.
+* `Identity/Name`, `Identity/Publisher` and `Properties/PublisherDisplayName` must match
+  Partner Center **byte for byte** (Publisher is a `CN=<guid>`, not a company name), and
+  the display name must be a reserved name, otherwise the upload is rejected.
+* The manifest is `installer/msix/AppxManifest.xml`; the script fills its tokens
+  (`@VERSION@`, `@PUBLISHER@`, …) and generates the four tile images.
+* Do **not** attach the unsigned `.msix` to a GitHub release: without a signature nobody
+  can install it (Windows returns `0x800B0109`). It is the artifact to upload in Partner
+  Center, where the Store re-signs it.
+
+The video pipeline is untouched — same exe, same engine, same `d3d11h264dec`, same medium
+integrity level, no sandbox. Only the packaging and three behaviours change:
+
+| Behavior | MSI | MSIX |
+|---|---|---|
+| Firewall | button + UAC, rule created through PowerShell | rules declared in the manifest (TCP 47100-47102, UDP 5353, all profiles), applied at install with no prompt; the in-app button is hidden |
+| Settings | `%APPDATA%\AirMirror\settings.json`, kept after uninstall | redirected to `%LOCALAPPDATA%\Packages\<identity>\LocalCache\Roaming\AirMirror\settings.json`, removed with the package |
+| Elevation | possible | impossible by design: a packaged process cannot `runas` |
+
+Two caveats before investing in certification:
+
+* Store policy forbids apps that circumvent technical protection measures; this receiver
+  decrypts FairPlay through `playfair`, whose legal status this README itself calls
+  unclear (§2). Certification can reject the submission on that basis.
+* This MSIX path was **written but not executed** on the machine that added it (no .NET
+  SDK, no Windows SDK, no `engine\`). The script's staging, tile and manifest steps were
+  run and checked, but `makeappx`/`signtool` were never invoked and the package was never
+  installed: run the commands above on a machine with both SDKs before relying on it.
 
 ### d) Allow it through the firewall
 
@@ -269,6 +344,10 @@ UxPlay does not change these values at runtime: a profile change restarts the en
 the iPhone is mirroring, the new profile is announced and applied on the next connection
 ("Disconnect" button, then "Screen Mirroring").
 
+In automatic mode the receiver now starts first and the link is measured during startup,
+so the PC is discoverable at once: the measurement only refines the profile for the next
+connection (measured: engine started after 1.5 s, against 3.6 s when the probe ran first).
+
 Decoding: `decodebin` (UxPlay's default) picks `d3d12h264dec` (rank 258), which UxPlay's
 docs advise against on some NVIDIA cards. The app forces `d3d11h264dec` (rank 257, DXVA)
 when the `libgstd3d11.dll` plugin is present, and falls back to `decodebin` on failure.
@@ -326,13 +405,14 @@ when the `libgstd3d11.dll` plugin is present, and falls back to `decodebin` on f
 ## 7. Checks performed
 
 * `dotnet build`: **0 warnings, 0 errors**.
-* `AirMirror.exe --selftest`: **12/12 OK** (English report, exit code = number of failures)
+* `AirMirror.exe --selftest`: **13 checks** (English report, exit code = number of failures)
   — persisted settings, engine arguments,
   `uxplay.exe` located (`engine\uxplay.exe`), GStreamer DLLs located (next to the engine,
   or `C:\msys64\ucrt64\bin` as a fallback), default audio device, volume read/write (67 %
   read then written back), Win32 window enumeration, network latency measurement, engine
-  port check, and
-  per-process port check (the local listener is seen for the right PID, not for another).
+  port check,
+  per-process port check (the local listener is seen for the right PID, not for another),
+  and package context (packaged MSIX vs unpackaged MSI/portable).
 * **Engine built** from UxPlay 1.74 sources (`scripts/build-engine.sh`, output
   `UxPlay version 1.74`), then started alone: it announces its services over **mDNS** (UDP
   socket 5353 owned by `uxplay.exe`) and listens on AirPlay control port **TCP 47101** —
@@ -386,10 +466,10 @@ when the `libgstd3d11.dll` plugin is present, and falls back to `decodebin` on f
 * **Self-sufficient engine**: with the GStreamer runtime bundled (§3 b), a run from a folder
   copied elsewhere loads **187 modules from that folder and 0 from `C:\msys64`** (44
   plugins), and the ports listen normally: the target PC needs no MSYS2 at all.
-* **Installer**: `AirMirror-Setup.msi` (WiX, per user, 120 MB) installed silently
-  (`msiexec /i … /qn`, exit 0) into `%LOCALAPPDATA%\AirMirror`, created both shortcuts, and
-  the installed app started with the same self-sufficient engine. Uninstall
-  (`msiexec /x … /qn`, exit 0) removed the folder, both shortcuts and the registry keys.
+* **Installer**: `AirMirror-Setup.msi` (WiX, per user, 114 MB) installed silently
+  (`msiexec /i … /qn`, exit 0) into `%LOCALAPPDATA%\AirMirror`, created both shortcuts,   and the installed app started with the same self-sufficient engine. Uninstall
+  (`msiexec /x … /qn`, exit 0) removed the folder, both shortcuts and the registry keys,
+  and kept `%APPDATA%\AirMirror`; its uninstall entry is registered under HKLM.
 * **Real iPhone connection**: an iPhone (iPhone17,3, `AirPlay/1005.13.1`) discovered the PC
   and mirrored to it — `connection request from … (iPhone17,3) with deviceID = …`, then
   `raop_rtp_mirror starting mirroring`, `codec is h264: geometry is (w,h)=(498,1080)` and

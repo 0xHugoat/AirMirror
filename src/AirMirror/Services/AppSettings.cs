@@ -71,14 +71,35 @@ public sealed class AppSettings
                 return new AppSettings();
             }
 
-            return JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(file),
-                       new JsonSerializerOptions { PropertyNameCaseInsensitive = true })
-                   ?? new AppSettings();
+            var settings = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(file),
+                new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+
+            return (settings ?? new AppSettings()).Normalize();
         }
         catch
         {
             return new AppSettings();
         }
+    }
+
+    /// <summary>
+    /// A hand-edited settings.json can contain nulls. They used to surface as a crash at
+    /// startup (<c>Quality.Length</c>) or as a failed engine start (<c>-vs null</c>), so
+    /// every string is put back to a usable default when the file is read.
+    /// </summary>
+    private AppSettings Normalize()
+    {
+        DeviceName = string.IsNullOrWhiteSpace(DeviceName) ? Environment.MachineName : DeviceName;
+        EnginePath = string.IsNullOrEmpty(EnginePath) ? string.Empty : EnginePath;
+        VideoSink = string.IsNullOrWhiteSpace(VideoSink)
+            ? "d3d11videosink force-aspect-ratio=true"
+            : VideoSink;
+        AudioSink = string.IsNullOrWhiteSpace(AudioSink) ? "wasapisink" : AudioSink;
+        Resolution = string.IsNullOrWhiteSpace(Resolution) ? "1920x1080" : Resolution;
+        Quality = string.IsNullOrEmpty(Quality) ? string.Empty : Quality;
+        AutoProfile = string.IsNullOrEmpty(AutoProfile) ? string.Empty : AutoProfile;
+        VideoDecoder = string.IsNullOrEmpty(VideoDecoder) ? string.Empty : VideoDecoder;
+        return this;
     }
 
     public void Save(string? path = null)

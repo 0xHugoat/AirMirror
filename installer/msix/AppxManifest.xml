@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  AirMirror - MSIX package manifest (template).
+
+  scripts/build-msix.ps1 substitutes the four tokens below and writes the result into
+  the package layout. The values for Name / Publisher / PublisherDisplayName come from
+  Partner Center -> Product identity when the package is submitted to the Store; they
+  must match byte for byte, and Publisher is the Store GUID (CN=<guid>), not a name.
+
+  The package runs the app in full trust (medium integrity level), exactly like the
+  installed exe: no AppContainer, no file system isolation beyond the usual MSIX
+  redirection of AppData.
+-->
+<Package
+    xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+    xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+    xmlns:uap10="http://schemas.microsoft.com/appx/manifest/uap/windows10/10"
+    xmlns:desktop2="http://schemas.microsoft.com/appx/manifest/desktop/windows10/2"
+    xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+    IgnorableNamespaces="uap uap10 desktop2 rescap">
+
+  <Identity Name="@IDENTITY_NAME@"
+            Publisher="@PUBLISHER@"
+            Version="@VERSION@"
+            ProcessorArchitecture="x64" />
+
+  <Properties>
+    <DisplayName>AirMirror</DisplayName>
+    <PublisherDisplayName>@PUBLISHER_DISPLAY_NAME@</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+  </Properties>
+
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.19041.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+
+  <Resources>
+    <Resource Language="en-us" />
+    <Resource Language="fr-fr" />
+  </Resources>
+
+  <Applications>
+    <Application Id="AirMirror"
+                 Executable="AirMirror.exe"
+                 EntryPoint="Windows.FullTrustApplication"
+                 uap10:TrustLevel="mediumIL"
+                 uap10:RuntimeBehavior="packagedClassicApp">
+      <uap:VisualElements DisplayName="AirMirror"
+                          Description="AirPlay receiver for Windows: mirror the iPhone screen in an iPhone-shaped window."
+                          BackgroundColor="#0B0B10"
+                          Square150x150Logo="Assets\Square150x150Logo.png"
+                          Square44x44Logo="Assets\Square44x44Logo.png">
+        <uap:DefaultTile Wide310x150Logo="Assets\Wide310x150Logo.png" />
+      </uap:VisualElements>
+    </Application>
+  </Applications>
+
+  <Capabilities>
+    <!-- Full trust: the app launches uxplay.exe and touches the registry-free Win32 layer. -->
+    <rescap:Capability Name="runFullTrust" />
+    <Capability Name="internetClient" />
+  </Capabilities>
+
+  <Extensions>
+    <!--
+      Inbound rules the receiver needs, applied when the package is installed:
+      TCP 47100-47102 (AirPlay control / mirroring streams) and UDP 5353 (mDNS, without
+      which the iPhone never lists this PC). Profile "all" on purpose: a home Wi-Fi is
+      very often classified "Public" by Windows. This is why the packaged app no longer
+      needs the "Allow through Windows Firewall" button: MSIX cannot elevate.
+    -->
+    <desktop2:Extension Category="windows.firewallRules">
+      <desktop2:FirewallRules Executable="engine\uxplay.exe">
+        <desktop2:Rule Direction="in" IPProtocol="TCP" LocalPortMin="47100" LocalPortMax="47102" Profile="all" />
+        <desktop2:Rule Direction="in" IPProtocol="UDP" LocalPortMin="5353" LocalPortMax="5353" Profile="all" />
+      </desktop2:FirewallRules>
+    </desktop2:Extension>
+  </Extensions>
+
+</Package>

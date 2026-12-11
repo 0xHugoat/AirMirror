@@ -33,6 +33,7 @@ public partial class MainWindow : Window
     private bool _measuring;
     private bool _autoMeasurePending;
     private NetworkSample? _lastSample;
+    private readonly bool _packaged = AppPackage.IsPackaged;
 
     public MainWindow()
     {
@@ -67,6 +68,14 @@ public partial class MainWindow : Window
 
         AppendLog($"AirMirror ready. Default audio device: {(_audio.IsAvailable ? "found" : "missing")}.");
 
+        if (_packaged)
+        {
+            // The MSIX package declares the inbound rules: no button, no UAC (a packaged
+            // process cannot elevate anyway).
+            FirewallButton.Visibility = Visibility.Collapsed;
+            AppendLog("Running as an MSIX package: firewall rules provided by the package.");
+        }
+
         _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
         _timer.Tick += (_, _) => RefreshState();
         _timer.Start();
@@ -93,13 +102,16 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (_settings.Quality == "auto")
-        {
-            await RefreshAutoProfileAsync(log: false);
-        }
-
+        // The receiver starts before the measurement: UxPlay cannot change -s/-fps at
+        // runtime, so measuring first only delayed discovery by the length of the probe
+        // (~7 s) without changing the profile of the session being started.
         _engine.Start();
         RefreshState();
+
+        if (_settings.Quality == "auto")
+        {
+            await RefreshAutoProfileAsync(log: true);
+        }
     }
 
     // ======================= State =======================
@@ -123,14 +135,25 @@ public partial class MainWindow : Window
         var pid = _engine.ProcessId;
         if (pid is int processId)
         {
-            var hwnd = MirrorWindow.Find(processId);
-            if (hwnd != _mirrorHwnd)
+            // A closed mirror window is detected with a single IsWindow call, so the
+            // expensive scan below is not needed to notice it.
+            if (_mirrorHwnd != IntPtr.Zero && !MirrorWindow.IsAlive(_mirrorHwnd))
             {
-                _mirrorHwnd = hwnd;
+                _mirrorHwnd = IntPtr.Zero;
                 _portraitFixes = 0;
+                MirrorWindow.PruneClosedWindows();
+            }
 
+            // Finding the window enumerates every top-level window of the session: it is
+            // now only done while no window is known, at most once per second (was: on
+            // every 500 ms tick, forever).
+            if (_mirrorHwnd == IntPtr.Zero && _tick % 2 == 0)
+            {
+                var hwnd = MirrorWindow.Find(processId);
                 if (hwnd != IntPtr.Zero)
                 {
+                    _mirrorHwnd = hwnd;
+                    _portraitFixes = 0;
                     MirrorWindow.SetTitle(hwnd, $"iPhone mirror — {_engine.ServerName}");
                     MirrorWindow.SetTopMost(hwnd, _settings.KeepMirrorOnTop);
                     AppendLog("Client connected: mirror window found.");
@@ -395,6 +418,12 @@ public partial class MainWindow : Window
             return;
         }
 
+        // Maximized by the user: a deliberate choice, do not restore the window shape.
+        if (MirrorWindow.IsMaximized(_mirrorHwnd))
+        {
+            return;
+        }
+
         // Stop fighting manual resizes after a few attempts, unless the window
         // becomes oversized again (rotation).
         if (_portraitFixes >= MaxPortraitFixes && !MirrorWindow.IsOversized(_mirrorHwnd))
@@ -428,7 +457,7 @@ public partial class MainWindow : Window
 
         DisconnectButton.IsEnabled = running;
         FullscreenButton.IsEnabled = connected;
-        FirewallButton.IsEnabled = _enginePath is not null;
+        FirewallButton.IsEnabled = !_packaged && _enginePath is not null;
     }
 
     private void UpdateStatus()
@@ -695,6 +724,12 @@ public partial class MainWindow : Window
 
     private void Firewall_Click(object sender, RoutedEventArgs e)
     {
+        if (_packaged)
+        {
+            AppendLog("Firewall: the inbound rules are provided by the MSIX package.");
+            return;
+        }
+
         _enginePath ??= EngineLocator.Find(_settings.EnginePath);
         var exe = _enginePath;
         if (exe is null)
@@ -757,6 +792,7 @@ public partial class MainWindow : Window
         _settings.Save();
         _timer.Stop();
         _engine.Dispose();
+        _audio.Dispose();
         base.OnClosing(e);
     }
 }

@@ -9,12 +9,23 @@
 
   <Package Name="AirMirror"
            Manufacturer="AirMirror"
-           Version="1.1.0"
+           Version="1.2.0"
            UpgradeCode="8f2c1d64-3a7e-4b52-9c1f-6a0d5e71b344"
            Scope="perUser"
            Compressed="yes">
 
     <SummaryInformation Description="AirPlay receiver for Windows (UxPlay engine)" />
+
+    <!--
+      Force the per-user install context. Scope="perUser" alone is not enough: without
+      these properties the package is registered machine-wide (ARP entry under HKLM),
+      so "Installed apps" shows it to every account and removing it asks for elevation.
+      MSIINSTALLPERUSER=1 keeps it per user even when the account is an administrator.
+    -->
+    <Property Id="ALLUSERS" Value="2" />
+    <Property Id="MSIINSTALLPERUSER" Value="1" />
+    <!-- No ARPINSTALLLOCATION: WiX rejects '[INSTALLFOLDER]' there (WIX1077), and
+         setting it through a custom action is not worth it for a cosmetic path. -->
 
     <MajorUpgrade DowngradeErrorMessage="A newer version of AirMirror is already installed." />
     <MediaTemplate EmbedCab="yes" />

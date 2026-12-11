@@ -112,6 +112,13 @@ internal static class SelfTest
         Check("Per-process port check", own && !foreign,
             $"port {probePort}: seen for this process, not for another");
 
+        // 6. Package context: an MSIX build declares its firewall rules itself, an
+        // installed one does not. Both are valid, so this line never fails.
+        var packaged = AppPackage.IsPackaged;
+        Check("Package context", true,
+            packaged ? "running from an MSIX package (firewall rules from the manifest)"
+                     : "unpackaged (MSI or portable build)");
+
         // 4. Win32 layer.
         var windows = MirrorWindow.CountVisibleTopLevel();
         Check("Window enumeration", windows > 0, $"{windows} visible windows");

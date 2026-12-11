@@ -7,4 +7,8 @@ engine/*.exe
 engine/*.dll
 engine/gstreamer-1.0/
 dist-*.msi
+dist-*.msix
+AirMirror-Setup.msi
+*.wixpdb
+*.msixupload
 *.user
